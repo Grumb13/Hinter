@@ -1,0 +1,360 @@
+package dev.grumb13.hinter.services
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.util.Log
+import android.view.MotionEvent
+import android.view.Surface
+import dev.grumb13.hinter.lib.*
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
+
+
+class RootService() : IRootService.Stub() {
+    var context: Context? = null
+
+    init {
+        Log.i("RootService", "Service started! PID=${android.os.Process.myPid()} UID=${android.os.Process.myUid()}")
+    }
+
+    constructor(context: Context) : this() {
+        this.context = context
+    }
+
+    private fun requireCtx(): Context =
+        context ?: throw IllegalStateException("RootService context not initialized")
+
+
+    override fun executeCommand(cmd: String?): String? {
+        if (cmd.isNullOrBlank()) return ""
+        var process: Process? = null
+        return try {
+            val p = Runtime.getRuntime().exec(cmd)
+            process = p
+            try {
+                p.outputStream.close()
+            } catch (_: Exception) {
+            }
+            val out = StringBuffer()
+            val outThread = Thread({
+                try {
+                    BufferedReader(InputStreamReader(p.inputStream)).use { r ->
+                        var line: String?
+                        while (r.readLine().also { line = it } != null) {
+                            out.append(line).append('\n')
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }, "rootsvc-stdout-read").apply {
+                isDaemon = true
+                start()
+            }
+            // Drain stderr concurrently so commands writing lots of stderr never deadlock the pipe,
+            // while keeping stdout output identical to before.
+            val errThread = Thread({
+                try {
+                    p.errorStream.use { es ->
+                        val buf = ByteArray(1024)
+                        while (es.read(buf) != -1) {
+                            // discard
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }, "rootsvc-stderr-drain").apply {
+                isDaemon = true
+                start()
+            }
+            val finished = p.waitFor(COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS)
+            if (!finished) {
+                p.destroyForcibly()
+                try { p.inputStream.close() } catch (_: Exception) {}
+                try { p.errorStream.close() } catch (_: Exception) {}
+            }
+            outThread.join(1000)
+            errThread.join(1000)
+            val result = out.toString()
+            if (!finished && result.isEmpty()) "Error: command timed out after ${COMMAND_TIMEOUT_SEC}s"
+            else result
+        } catch (e: Exception) {
+            "Error: " + e.message
+        } finally {
+            process?.let { p ->
+                try { p.inputStream.close() } catch (_: Exception) {}
+                try { p.errorStream.close() } catch (_: Exception) {}
+                try { p.outputStream.close() } catch (_: Exception) {}
+                if (p.isAlive) p.destroyForcibly()
+            }
+        }
+    }
+
+    override fun launchAppOnDisplay(packageName: String, displayId: Int): String {
+        val ctx = requireCtx()
+        val cmpNm = ActivityHelper.getLauncherActivityComponentName(ctx, packageName)
+            ?: return "Error: No launcher activity found for package $packageName"
+        // An app that already runs elsewhere (usually in the background of the
+        // main screen) is moved over first, while it is hidden: launching it
+        // directly makes Android show it in front of the main screen for a
+        // moment before moving it (a visible flash). If the move is refused,
+        // the launch below works exactly as before.
+        val running = ActivityHelper.hasTask(ctx, packageName)
+        // v1.4.8 (ADD_R): a running app comes in the way Recents brings it,
+        // with no animation: the move below made Android lay its grey Recents
+        // background over the whole screen for half a second. Lab4: visible
+        // apps too (from full screen). Lab5: a visible app first gets the
+        // ordinary app under it brought forward quietly (UNDER_R), or that app
+        // surfaced with the grey. Cold starts and anything refused take the
+        // path below.
+        val quietly = try {
+            ActivityHelper.moveRunningTaskToDisplay(ctx, packageName, displayId)
+        } catch (e: Throwable) {
+            ActivityHelper.MoveIn(false, "ADD_R failed: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        if (quietly != null && quietly.done) {
+            return "Launched on display $displayId (${quietly.log}; no new launch)"
+        }
+        val moved = try {
+            ActivityHelper.moveExistingTaskToDisplay(ctx, packageName, displayId)
+        } catch (e: Throwable) {
+            "existing task not moved: ${e.javaClass.simpleName}: ${e.message}"
+        }
+        // v1.4.7: the move already brings the app to the top of the display,
+        // resumed and focused. A launch on top of it played Android's "open
+        // app" animation (a zoom in the panel) and sent the app a new intent.
+        if (moved != null && moved.startsWith("moved") && ActivityHelper.isTopOnDisplay(ctx, packageName, displayId)) {
+            return "Launched on display $displayId (${listOfNotNull(quietly?.log, moved).joinToString("; ")}; on top already, no new launch)"
+        }
+        // An app that already runs comes forward without the "open app"
+        // animation; a cold start looks as before (its splash screen stays).
+        val quiet = if (running) ActivityHelper.quietLaunchOptions(ctx, displayId) else null
+        var r = ActivityHelper.launchActivityOnDisplayID(cmpNm, displayId, options = quiet)
+        var how: String? = if (quiet != null) "no animation" else null
+        if (quiet != null && !r.startsWith("Launched")) {
+            val refused = r.lineSequence().firstOrNull()?.take(120)
+            r = ActivityHelper.launchActivityOnDisplayID(cmpNm, displayId)
+            how = "animated (no animation refused: $refused)"
+        }
+        val notes = listOfNotNull(quietly?.log, moved, how)
+        return if (notes.isEmpty()) r else "$r (${notes.joinToString("; ")})"
+    }
+
+    override fun moveToMainScreenInBackground(packageName: String, displayId: Int): String {
+        return try {
+            // What the user sees on the main screen now goes back in front once
+            // Android has put the app there (it lands in front of everything).
+            val ctx = requireCtx()
+            val front = ActivityHelper.frontTaskOnMainScreen(ctx, packageName)
+            // Move the app over ourselves and switch back in the same instant,
+            // then release the (now empty) display. When that cannot be done in
+            // full, release first and park as before.
+            val behind = try {
+                ActivityHelper.moveToMainScreenBehind(ctx, packageName, displayId, front)
+            } catch (e: Throwable) {
+                ActivityHelper.MoveBehind(false, "PARK_B failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            if (!behind.done) {
+                DisplayHelper.destroyVirtualDisplay(displayId)
+                return "${behind.log}; old path: ${ActivityHelper.parkWhenOnMainScreen(ctx, packageName, front)}"
+            }
+            // v1.4.7: the display is empty now. Release it without SystemUI's
+            // disconnect handling too (as the front path does), so no queued
+            // display transition is left for the user's next action.
+            val mode = releaseMode(ctx, displayId)
+            if (!mode.safe) return "${behind.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
+            DisplayHelper.destroyVirtualDisplay(displayId)
+            "${behind.log}; ${mode.log}"
+        } catch (e: Exception) {
+            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    override fun moveToMainScreenInFront(packageName: String, displayId: Int): String {
+        return try {
+            // The app goes to the front of the main screen the way Recents does
+            // it; only then is the (now empty) display released, so Android's
+            // display-disconnect handling has nothing left to put at the bottom.
+            val ctx = requireCtx()
+            val front = try {
+                ActivityHelper.moveToMainScreenInFront(ctx, packageName, displayId)
+            } catch (e: Throwable) {
+                ActivityHelper.MoveFront(false, "FRONT_R failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            if (!front.done) return front.log
+            // v1.4.6: release the empty display without SystemUI's disconnect
+            // handling, which could still put the app at the bottom. v1.4.7:
+            // never release it when that would close what is still on it.
+            val mode = releaseMode(ctx, displayId)
+            if (!mode.safe) {
+                return "${ActivityHelper.FRONT_KEEP}${front.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
+            }
+            DisplayHelper.destroyVirtualDisplay(displayId)
+            "${ActivityHelper.FRONT_DONE}${front.log}; ${mode.log}; display $displayId released"
+        } catch (e: Exception) {
+            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    override fun releaseEmptyDisplay(displayId: Int): String {
+        return try {
+            // Lab 8b: a plain release runs SystemUI's display-disconnect
+            // handling, which moves every task its (possibly stale) list still
+            // places on this display to the BOTTOM of the main screen - the app
+            // that just moved to its new display included (lab8 log 12/12
+            // 14:22). DESTROY mode skips that handling, as on the full-screen
+            // path since v1.4.6; it is only set when nothing but a launcher is
+            // left on the display.
+            val mode = releaseMode(requireCtx(), displayId)
+            if (!mode.safe) return "KEEP ${mode.log}; display $displayId kept so nothing on it is closed"
+            DisplayHelper.destroyVirtualDisplay(displayId)
+            "DONE ${mode.log}; display $displayId released"
+        } catch (e: Exception) {
+            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    override fun snapshotOfFront(packageName: String): android.os.Bundle {
+        val out = android.os.Bundle()
+        val snap = try {
+            ActivityHelper.snapshotOfFront(requireCtx(), packageName)
+        } catch (e: Throwable) {
+            ActivityHelper.Snapshot(null, "SNAP failed: ${e.javaClass.simpleName}: ${e.message}".take(200))
+        }
+        snap.buffer?.let { out.putParcelable("buffer", it) }
+        out.putString("log", snap.log)
+        out.putInt("colorSpace", snap.colorSpaceId)
+        out.putInt("rotation", snap.rotation)
+        return out
+    }
+
+    /** ActivityHelper.setDestroyOnRelease that never throws (an unexpected error leaves the mode alone). */
+    private fun releaseMode(ctx: android.content.Context, displayId: Int): ActivityHelper.ReleaseMode = try {
+        ActivityHelper.setDestroyOnRelease(ctx, displayId)
+    } catch (e: Throwable) {
+        ActivityHelper.ReleaseMode(true, "release mode unchanged (${e.javaClass.simpleName})")
+    }
+
+    override fun describeDisplayWindows(displayId: Int): String {
+        val created = DisplayHelper.creationReport(displayId)?.let { "$it | " } ?: ""
+        return try {
+            created + ActivityHelper.describeDisplayWindows(displayId)
+        } catch (e: Exception) {
+            // Keep the creation report (VD_CUTOUT, ownFocus) even when the
+            // window listing fails.
+            "${created}Error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    override fun grantPermissions(perms: List<String>): String {
+        val ctx = requireCtx()
+        return PackageManagerHelper.grantPermissions(
+            ctx.packageName, perms, ctx.packageManager
+        )
+    }
+
+    override fun moveTaskToBack(packageName: String): String {
+        return try {
+            ActivityHelper.movePackageTaskToBack(requireCtx(), packageName)
+        } catch (e: Exception) {
+            "Error: ${e.message}"
+        }
+    }
+
+    override fun exitTasks(packageName: String): String {
+        try {
+            ActivityHelper.removePackageTask(requireCtx(), packageName)
+            return "success"
+        } catch (e: Exception) {
+            return "Error: ${e.message}"
+        }
+    }
+
+    override fun dispatchKey(keyCode: Int, action: Int, displayID: Int, metaState: Int): String {
+        return try {
+            DisplayHelper.injectKeyEventToDisplay(displayID, action, keyCode, metaState)
+            "success"
+        } catch (e: Exception) {
+            e.stackTraceToString()
+        }
+    }
+
+    override fun dispatch(event: MotionEvent, displayID: Int): String {
+        return try {
+            DisplayHelper.injectMotionEvent(event, displayID)
+        } catch (e: Exception) {
+            "error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    override fun dispatchChecked(event: MotionEvent, displayID: Int, waitForResult: Boolean): String {
+        return try {
+            DisplayHelper.injectMotionEvent(event, displayID, waitForResult)
+        } catch (e: Exception) {
+            "error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    @SuppressLint("WrongConstant")
+    override fun createVirtualDisplay(name: String, width: Int, height: Int, dpi: Int, surface: Surface): Int {
+        return DisplayHelper.createVirtualDisplay(requireCtx(), name, width, height, dpi, surface)
+    }
+
+    override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
+        DisplayHelper.resizeVirtualDisplay(displayId, width, height, dpi)
+    }
+
+    override fun updateVirtualDisplaySurface(displayId: Int, surface: Surface) {
+        DisplayHelper.updateVirtualDisplaySurface(displayId, surface)
+    }
+
+    override fun destroyVirtualDisplay(displayId: Int) {
+        DisplayHelper.destroyVirtualDisplay(displayId)
+    }
+
+    override fun destroyAllVirtualDisplays(): Int {
+        return DisplayHelper.destroyAllVirtualDisplays()
+    }
+
+    override fun cleanupStaleRootProcesses(): String {
+        return try {
+            StaleRootProcessCleanup.terminateStaleSiblings(context?.packageName)
+        } catch (e: Exception) {
+            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    override fun getTopAppOnDisplay(displayId: Int): String? {
+        context?.let { ctx ->
+            val res = ActivityHelper.topAppOnDisplayResult(ctx, displayId)
+            if (res.readable) return res.pkg
+        }
+        return parseTopAppOnDisplay(executeCommand("dumpsys activity activities"), displayId)
+    }
+
+    companion object {
+        private const val COMMAND_TIMEOUT_SEC = 30L
+        private val DISPLAY_REGEX = Regex("Display #(\\d+)")
+        private val RESUMED_PKG_REGEX = Regex("u\\d+ ([a-zA-Z0-9._]+)/")
+
+        internal fun parseTopAppOnDisplay(dumpsysOutput: String?, displayId: Int): String? {
+            if (dumpsysOutput == null) return null
+            var currentDisplay = -1
+            for (line in dumpsysOutput.lineSequence()) {
+                val dispMatch = DISPLAY_REGEX.find(line)
+                if (dispMatch != null) {
+                    currentDisplay = dispMatch.groupValues[1].toIntOrNull() ?: -1
+                }
+                if (currentDisplay == displayId &&
+                    (line.contains("mResumedActivity:") || line.contains("topResumedActivity="))
+                ) {
+                    val pkgMatch = RESUMED_PKG_REGEX.find(line)
+                    if (pkgMatch != null) {
+                        return pkgMatch.groupValues[1]
+                    }
+                }
+            }
+            return null
+        }
+    }
+}

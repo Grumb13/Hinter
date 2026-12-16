@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emerald Prism launcher background: deep obsidian-teal with emerald core glow. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:aapt="http://schemas.android.com/aapt"
+        android:width="108dp"
+        android:height="108dp"
+        android:viewportWidth="108"
+        android:viewportHeight="108">
+
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                    android:type="radial"
+                    android:centerX="42"
+                    android:centerY="34"
+                    android:gradientRadius="96"
+                    android:startColor="#FF0F352E"
+                    android:centerColor="#FF081D1E"
+                    android:endColor="#FF040C0E"/>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft emerald ambient aura behind the prism tile -->
+    <path android:pathData="M54,54m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                    android:type="radial"
+                    android:centerX="54"
+                    android:centerY="50"
+                    android:gradientRadius="44"
+                    android:startColor="#3D2CE5A7"
+                    android:centerColor="#1A17B884"
+                    android:endColor="#00071A19"/>
+        </aapt:attr>
+    </path>
+</vector>

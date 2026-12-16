@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dock while the system blur is live: a lighter fill, so the content scrolling
+     behind it stays visible through the glass. The static build keeps the opaque
+     @color/glass_nav_surface, which is what preserves contrast on arbitrary content. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_nav_surface_live"/>
+            <stroke android:width="1dp" android:color="@color/glass_nav_outline"/>
+            <corners android:radius="24dp"/>
+        </shape>
+    </item>
+    <item android:left="24dp" android:top="1dp" android:right="24dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_nav_highlight"/>
+            <corners android:radius="1dp"/>
+            <size android:height="1dp"/>
+        </shape>
+    </item>
+</layer-list>

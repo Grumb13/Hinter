@@ -1,0 +1,17 @@
+Hinter
+Copyright (C) 2026 Grumb13
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+See the LICENSE file for the full text of the GNU General Public License v3.
+
+Upstream Attribution
+--------------------
+Hinter originated as a heavily rewritten derivative of Extendroid
+(https://github.com/legendsayantan/Extendroid), originally created by
+legendsayantan and licensed under the GNU General Public License v3.
+Core low-level virtual display and activity-routing helpers retain
+original author attributions in their source headers.

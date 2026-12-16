@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean tune/options icon for the App Picker dropdown button (24x24, 18dp optical box). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+    <path
+            android:pathData="M4.5,7.5H19.5M4.5,12H19.5M4.5,16.5H19.5"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.9"
+            android:strokeLineCap="round"/>
+    <path
+            android:pathData="M9.5,7.5m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0"
+            android:fillColor="#FFFFFFFF"/>
+    <path
+            android:pathData="M15,12m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0"
+            android:fillColor="#FFFFFFFF"/>
+    <path
+            android:pathData="M10.5,16.5m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0"
+            android:fillColor="#FFFFFFFF"/>
+</vector>

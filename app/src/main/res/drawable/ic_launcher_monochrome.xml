@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emerald Prism Material You monochrome icon (strictly inside 33 dp safe-zone radius). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="108dp"
+        android:height="108dp"
+        android:viewportWidth="108"
+        android:viewportHeight="108">
+
+    <!-- Outer prism contour (gapped cleanly at top-right around the floating bubble) -->
+    <path
+            android:pathData="M58.5,30 H44 A14,14 0 0 0 30,44 V64 A14,14 0 0 0 44,78 H64 A14,14 0 0 0 78,64 V49.5"
+            android:fillColor="#00000000"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"/>
+
+    <!-- Nested rounded app tile with punched-out floating pill -->
+    <path
+            android:fillType="evenOdd"
+            android:fillColor="#FF000000"
+            android:pathData="M46,38 H62 A8,8 0 0 1 70,46 V62 A8,8 0 0 1 62,70 H46 A8,8 0 0 1 38,62 V46 A8,8 0 0 1 46,38 Z M46.5,60.5 H61.5 A2.2,2.2 0 0 1 61.5,64.9 H46.5 A2.2,2.2 0 0 1 46.5,60.5 Z"/>
+
+    <!-- Floating mini-bubble badge -->
+    <path
+            android:pathData="M70.5,37.5m-7.4,0a7.4,7.4 0,1 1,14.8 0a7.4,7.4 0,1 1,-14.8 0"
+            android:fillColor="#FF000000"/>
+</vector>

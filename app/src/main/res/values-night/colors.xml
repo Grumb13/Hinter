@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Graphite" palette, dark theme (the default look): near-black, greys, light-grey accents. -->
+<resources>
+    <color name="background">#FF0E0F12</color>
+    <color name="surface">#FF1A1B1F</color>
+    <color name="surface2">#FF26282D</color>
+    <color name="on_surface">#FFE8E9EC</color>
+    <color name="muted">#FF9A9DA5</color>
+    <color name="accent">#FFD9DBE0</color>
+    <color name="on_accent">#FF0E0F12</color>
+    <color name="live">#FF7FCFA4</color>
+    <color name="emerald_container">#337FCFA4</color>
+    <color name="emerald_track">#FF2A312E</color>
+    <color name="scrim">#B3000000</color>
+
+    <!-- Dark mode frosted glass navigation dock. -->
+    <color name="glass_nav_surface">#D11A1B1F</color>
+    <color name="glass_nav_surface_live">#991A1B1F</color>
+    <color name="glass_nav_outline">#52FFFFFF</color>
+    <color name="glass_nav_highlight">#66FFFFFF</color>
+    <color name="glass_nav_content">#FFE8E9EC</color>
+    <color name="glass_nav_selected">#FF7FCFA4</color>
+    <color name="glass_nav_selected_container">#337FCFA4</color>
+    <color name="glass_nav_ripple">#1F7FCFA4</color>
+</resources>

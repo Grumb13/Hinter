@@ -1,0 +1,86 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Graphite, light variant. -->
+    <style name="Base.Theme.Hinter" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorPrimaryContainer">@color/surface2</item>
+        <item name="colorOnPrimaryContainer">@color/on_surface</item>
+        <item name="colorSecondary">@color/live</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorSecondaryContainer">@color/emerald_container</item>
+        <item name="colorOnSecondaryContainer">@color/live</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorSurfaceContainer">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface2</item>
+        <item name="colorOnSurfaceVariant">@color/muted</item>
+        <item name="colorOutline">@color/muted</item>
+        <item name="colorOutlineVariant">@color/surface2</item>
+        <item name="sliderStyle">@style/Widget.Hinter.Slider</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="colorOnBackground">@color/on_surface</item>
+        <item name="android:textColorPrimary">@color/on_surface</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.Hinter" parent="Base.Theme.Hinter" />
+
+    <style name="HinterScreenTitle">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.Hinter.Slider" parent="Widget.Material3.Slider">
+        <item name="trackColorActive">@color/live</item>
+        <item name="trackColorInactive">@color/emerald_track</item>
+        <item name="thumbColor">@color/live</item>
+        <item name="haloColor">@color/emerald_container</item>
+        <item name="tickVisible">false</item>
+    </style>
+
+    <!-- Compact 64dp bar. Material's item layout reads the label bottom padding directly from dimens.xml. -->
+    <style name="Widget.Hinter.BottomNavigationView.Compact" parent="Widget.Material3.BottomNavigationView">
+        <item name="android:minHeight">64dp</item>
+        <item name="itemPaddingTop">12dp</item>
+        <item name="itemPaddingBottom">0dp</item>
+        <item name="activeIndicatorLabelPadding">4dp</item>
+        <item name="itemActiveIndicatorStyle">@style/Widget.Hinter.BottomNavigationView.Compact.ActiveIndicator</item>
+    </style>
+
+    <style name="Widget.Hinter.BottomNavigationView.Compact.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:width">56dp</item>
+        <item name="android:height">24dp</item>
+    </style>
+
+    <style name="Widget.Hinter.BottomNavigationView.Glass" parent="Widget.Hinter.BottomNavigationView.Compact">
+        <item name="android:minHeight">74dp</item>
+        <item name="itemPaddingTop">18dp</item>
+    </style>
+
+    <style name="Theme.Hinter.GlassNavigation" parent="Theme.Hinter">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@drawable/bg_glass_navigation_dock</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowMinWidthMajor">0%</item>
+        <item name="android:windowMinWidthMinor">0%</item>
+        <item name="colorSecondaryContainer">@color/glass_nav_selected_container</item>
+        <item name="colorOnSecondaryContainer">@color/glass_nav_selected</item>
+    </style>
+
+    <!-- Lab7: the curtain (bubble/Curtain.kt). Opaque, no starting window, no animation. -->
+    <style name="Theme.Hinter.Curtain" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>

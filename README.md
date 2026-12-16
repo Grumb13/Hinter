@@ -1,0 +1,75 @@
+# Hinter
+
+**Live floating apps & games running behind your screen on Android.**
+
+Hinter lets you tuck full Android apps and games into a sleek edge sidebar powered by private virtual displays. Keep apps alive in the background — even with the phone screen off — swipe them open with fluid **Liquid Drop** and **Iris Reveal** animations, or hand them straight back to full screen without restarting.
+
+---
+
+## Features
+
+- **Edge Sidebar & Floating Panels** — Swipe inward from your chosen screen edge to open running apps or launch new ones without leaving what you are doing. Hold and drag to reposition the handle.
+- **Liquid Drop & Iris Reveal Animations** — Fluid droplet morphing directly from/into the sidebar icon, with circular iris transitions when switching between open apps.
+- **Anti-Sleep Mode** — Keep individual apps or games alive on their own virtual display even when your phone screen turns off, without keeping your main screen awake.
+- **30 FPS Background Cap (Android 13+)** — Automatically caps hidden games to 30 fps via Android Game Mode to save battery, and restores full speed the instant you open them.
+- **Clean Non-Game Windows** — Optionally hides Android's secondary-display taskbar and extra status bar in regular apps while preserving full 60+ fps pacing for games.
+- **Instant Full-Screen Handoff** — Move a running app seamlessly between Hinter and your main screen (foreground or background) without losing state.
+- **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
+- **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, stall detection with self-healing display recovery, searchable/exportable logs, and a Quick Settings toggle.
+- **Zero Telemetry, Zero Network Permission** — 100% local on-device. Hinter does not request `INTERNET` permission.
+
+---
+
+## Requirements
+
+- **Android 10 (API 29) or higher** *(tested up to Android 17 / SDK 37)*
+- **[Shizuku](https://shizuku.rikka.app/)** running (via Wireless Debugging or root)
+- **"Draw over other apps"** overlay permission
+
+> **Why Shizuku?** Creating trusted touch-enabled virtual displays, moving live tasks across displays, injecting touch input, and holding per-display wake locks require Android `shell` (ADB) or `root` privileges.
+
+---
+
+## Installation
+
+1. Install and start **[Shizuku](https://shizuku.rikka.app/)**.
+2. Download the latest `Hinter-v*.apk` from **[GitHub Releases](https://github.com/Grumb13/Hinter/releases)**.
+3. Open **Hinter**, grant Shizuku + overlay permissions, and toggle **Show bubble** on.
+4. Swipe inward from the edge handle to add your first app.
+
+*Tip: You can track automatic updates from GitHub Releases using **[Obtainium](https://github.com/ImranR98/Obtainium)** or **ShizuStore**.*
+
+---
+
+## Building from Source
+
+Requires **JDK 21** and the **Android SDK** (`compileSdk = 37`).
+
+```bash
+# Run all unit tests
+./gradlew testDebugUnitTest
+
+# Build debug APK (installs side-by-side as "Hinter Debug", package dev.grumb13.hinter.debug)
+./gradlew assembleDebug
+
+# Build signed release APK (package dev.grumb13.hinter)
+HINTER_RELEASE_KEYSTORE=/path/to/hinter-release.jks \
+HINTER_RELEASE_STORE_PASSWORD=... \
+HINTER_RELEASE_KEY_ALIAS=... \
+HINTER_RELEASE_KEY_PASSWORD=... \
+./gradlew assembleRelease
+```
+
+To build a release APK locally signed with the debug key for testing:
+
+```bash
+./gradlew assembleRelease -PsignReleaseWithDebug=true
+```
+
+---
+
+## License & Attribution
+
+Hinter is free and open-source software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Originally derived from [Extendroid](https://github.com/legendsayantan/Extendroid) by `legendsayantan` (GPL-3.0), and extensively redesigned and rewritten into a standalone floating-sidebar application.

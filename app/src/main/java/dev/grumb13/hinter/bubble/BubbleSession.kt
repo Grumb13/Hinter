@@ -1,0 +1,27 @@
+package dev.grumb13.hinter.bubble
+
+import android.graphics.drawable.Drawable
+import dev.grumb13.hinter.lib.KeepAliveConsumer
+
+/**
+ * One app parked in the bubble. Its virtual display id lives in
+ * MediaCore.virtualDisplayIds; [keepAlive] is the surface the display renders
+ * into while the app is not shown in the panel (null while it is shown).
+ */
+class BubbleSession(
+    val pkg: String,
+    val label: String,
+    val icon: Drawable,
+    val spec: DisplaySpec
+) {
+    var keepAlive: KeepAliveConsumer? = null
+
+    /**
+     * Set when the user adds the same app to the bubble again while this
+     * session is still on its way to full screen: that move must then no
+     * longer bring the app forward on the main screen (it would pull it out of
+     * the new bubble). Read on the io thread.
+     */
+    @Volatile
+    var superseded = false
+}

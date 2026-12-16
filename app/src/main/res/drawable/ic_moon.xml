@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep awake (moon): clean rounded outlined crescent matching the other dock icons (24x24, 18dp optical box). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+    <path
+            android:pathData="M19.2,14.4A7.3,7.3 0 0,1 9.6,4.8A7.5,7.5 0 1,0 19.2,14.4Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.95"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+</vector>

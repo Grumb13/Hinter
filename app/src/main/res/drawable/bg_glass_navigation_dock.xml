@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_nav_surface"/>
+            <stroke android:width="1dp" android:color="@color/glass_nav_outline"/>
+            <corners android:radius="24dp"/>
+        </shape>
+    </item>
+    <!-- The top highlight line: an intrinsic 1dp height, not a bottom inset tied to
+         the dock's own height (the old bottom="72dp" broke if the dock grew). -->
+    <item android:left="24dp" android:top="1dp" android:right="24dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_nav_highlight"/>
+            <corners android:radius="1dp"/>
+            <size android:height="1dp"/>
+        </shape>
+    </item>
+</layer-list>

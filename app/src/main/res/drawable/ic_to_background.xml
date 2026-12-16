@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Concept B "Hide": sleek rounded window frame with crisp collapse-to-background arrow (24x24, 1.9dp stroke). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+    <path
+            android:pathData="M4.5,7C4.5,5.62 5.62,4.5 7,4.5H17C18.38,4.5 19.5,5.62 19.5,7V17C19.5,18.38 18.38,19.5 17,19.5H7C5.62,19.5 4.5,18.38 4.5,17V7Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+    <path
+            android:pathData="M14.8,9.2L9.2,14.8M9.2,11.2V14.8H12.8"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+</vector>
