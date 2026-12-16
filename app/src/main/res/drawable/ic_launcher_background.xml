@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Emerald Prism launcher background: deep obsidian-teal with emerald core glow. -->
+<!-- Hinter "Shadow Eclipse" adaptive icon background: deep obsidian with subtle emerald glow behind the crescent. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
         xmlns:aapt="http://schemas.android.com/aapt"
         android:width="108dp"
@@ -11,26 +11,26 @@
         <aapt:attr name="android:fillColor">
             <gradient
                     android:type="radial"
-                    android:centerX="42"
-                    android:centerY="34"
-                    android:gradientRadius="96"
-                    android:startColor="#FF0F352E"
-                    android:centerColor="#FF081D1E"
-                    android:endColor="#FF040C0E"/>
+                    android:centerX="46"
+                    android:centerY="42"
+                    android:gradientRadius="84"
+                    android:startColor="#FF12161B"
+                    android:centerColor="#FF0D1014"
+                    android:endColor="#FF090B0E"/>
         </aapt:attr>
     </path>
 
-    <!-- Soft emerald ambient aura behind the prism tile -->
-    <path android:pathData="M54,54m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0">
+    <!-- Soft emerald eclipse aura radiating from behind the right edge of the foreground pane -->
+    <path android:pathData="M65,54m-36,0a36,36 0,1 1,72 0a36,36 0,1 1,-72 0">
         <aapt:attr name="android:fillColor">
             <gradient
                     android:type="radial"
-                    android:centerX="54"
-                    android:centerY="50"
-                    android:gradientRadius="44"
-                    android:startColor="#3D2CE5A7"
-                    android:centerColor="#1A17B884"
-                    android:endColor="#00071A19"/>
+                    android:centerX="67"
+                    android:centerY="54"
+                    android:gradientRadius="32"
+                    android:startColor="#483AF7B0"
+                    android:centerColor="#1E1BD68E"
+                    android:endColor="#00090B0E"/>
         </aapt:attr>
     </path>
 </vector>

@@ -1,3 +1,14 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Hinter — Live apps behind your screen" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/Grumb13/Hinter/releases"><img src="https://img.shields.io/github/v/release/Grumb13/Hinter?color=2CECA3&label=Release&style=flat-square" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2CECA3?style=flat-square" alt="GPL-3.0 License" /></a>
+  <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" />
+  <a href="https://shizuku.rikka.app/"><img src="https://img.shields.io/badge/Requires-Shizuku-5C6BC0?style=flat-square" alt="Requires Shizuku" /></a>
+</p>
+
 # Hinter
 
 **Live floating apps & games running behind your screen on Android.**
