@@ -12,7 +12,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import dev.grumb13.hinter.lib.CrashLog
 import dev.grumb13.hinter.services.BubbleSwitch
-import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /** Stable shell for the Status, Appearance, and Settings destinations. */
 class MainActivity : AppCompatActivity() {
@@ -25,7 +24,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
-        HiddenApiBypass.addHiddenApiExemptions("")
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
         // The dock clearance is NOT applied here. Each tab's own ScrollView carries it
