@@ -144,6 +144,12 @@ internal class AwakeManager(
                     } else {
                         take.forEach { id ->
                             val pkg = wanted[id]
+                            // Teardown may have started while this task waited: its
+                            // release pass has already snapshotted awakeHeld.
+                            if (isShutDown()) {
+                                lines += "not taken on display $id ($pkg): the bubble is shutting down"
+                                return@forEach
+                            }
                             val group = DisplayDiag.display(dump, id)?.groupId
                             if (!AwakeLocks.safeGroup(group)) {
                                 if (pkg != null) failedPkgs += pkg
@@ -159,6 +165,11 @@ internal class AwakeManager(
                             if (ok) awakeHeld.add(id)
                             else if (pkg != null) failedPkgs += pkg
                             lines += "${if (ok) "held" else "FAILED"} on display $id ($pkg, group $group): ${AwakeLocks.oneLine(out)}"
+                            if (ok && isShutDown() && shellOrNull(AwakeLocks.release(id)) != null) {
+                                // Shut down while the acquire ran: let go at once.
+                                awakeHeld.remove(id)
+                                lines += "released again on display $id: the bubble shut down meanwhile"
+                            }
                         }
                     }
                 }
@@ -200,9 +211,15 @@ internal class AwakeManager(
         syncAwake("the bubble started")
     }
 
-    /** Lets go of every wake lock now, on the calling thread (service teardown). */
-    fun releaseAllAwake(why: String) {
-        val held = awakeHeld.toList()
+    /**
+     * Lets go of every wake lock now, on the calling thread (service teardown).
+     * With [sweep] (background threads only) it also releases bubble-display locks
+     * that `set-wakelock list` still shows, so a lock taken by a task that raced the
+     * teardown is not left behind until the next start.
+     */
+    fun releaseAllAwake(why: String, sweep: Boolean = false) {
+        val listed = if (sweep) AwakeLocks.held(shellOrNull(AwakeLocks.LIST)) else emptyList()
+        val held = (awakeHeld.toList() + listed).distinct()
         val released = ArrayList<Int>()
         val failed = ArrayList<Int>()
         held.forEach { id ->
@@ -362,25 +379,9 @@ internal class AwakeManager(
         checkStillOn(s, newId, REHOME_CHECKS_MS, SystemClock.uptimeMillis(), isRecovery = isRecovery)
     }
 
-    /**
-     * Lab 8b: releases display [id], which an app has just left (anti-sleep),
-     * in DESTROY mode through releaseEmptyDisplay, falling back to plain release.
-     */
-    private fun releaseLeftDisplay(svc: IRootService?, id: Int): String {
-        svc ?: return "no root service"
-        val r = try {
-            svc.releaseEmptyDisplay(id)
-        } catch (e: Exception) {
-            "Error: ${e.javaClass.simpleName}: ${e.message}"
-        }
-        if (isExplicitReleaseAnswer(r)) return r!!
-        return try {
-            svc.destroyVirtualDisplay(id)
-            "plain release ($r)"
-        } catch (e: Exception) {
-            "plain release failed: ${e.javaClass.simpleName} ($r)"
-        }
-    }
+    /** Releases display [id], which an app has just left (anti-sleep), in DESTROY mode. */
+    private fun releaseLeftDisplay(svc: IRootService?, id: Int): String =
+        LeftDisplayRelease.release(svc, id)
 
     /**
      * Lab 8b: verifies that [s]'s app stayed on top of its new display [id]
@@ -440,7 +441,7 @@ internal class AwakeManager(
         ): Boolean = lastAtMs == null || (nowMs - lastAtMs) >= cooldownMs
 
         internal fun isExplicitReleaseAnswer(reply: String?): Boolean =
-            reply != null && (reply.startsWith("DONE ") || reply.startsWith("KEEP "))
+            LeftDisplayRelease.isExplicitAnswer(reply)
 
         internal fun classifyTopAfterRehome(
             top: String?,

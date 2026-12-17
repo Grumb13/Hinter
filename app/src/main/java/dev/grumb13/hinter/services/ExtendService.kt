@@ -412,7 +412,12 @@ class ExtendService : Service(), BubbleController.Host {
                 isDaemon = true
                 start()
             }
-            try { t.join(500) } catch (_: InterruptedException) {}
+            // Unbinding below removes the root process, so let the release finish first.
+            // The join ends as soon as it does; the cap only bounds a hung Shizuku.
+            try { t.join(DESTROY_ALL_MAX_MS) } catch (_: InterruptedException) {}
+            if (t.isAlive) {
+                logging.i("Releasing the virtual displays was still running after $DESTROY_ALL_MAX_MS ms; unbinding anyway", "ExtendService")
+            }
         }
         // unbindUserService(remove = true) alone only asks Shizuku to remove the
         // root process; it leaves this connection in Shizuku's client list (verified
@@ -443,6 +448,8 @@ class ExtendService : Service(), BubbleController.Host {
 
     companion object {
         private const val TOAST_ERROR_MAX_CHARS = 120
+        /** Upper bound for releasing every virtual display at teardown (ends early when done). */
+        private const val DESTROY_ALL_MAX_MS = 1500L
 
         /** First non-blank line of an error string, capped so Toasts never dump a Java stack trace. */
         internal fun shortError(raw: String?): String {

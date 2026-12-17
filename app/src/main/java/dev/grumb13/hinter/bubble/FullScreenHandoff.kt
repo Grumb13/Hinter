@@ -373,15 +373,15 @@ internal class FullScreenHandoff(
         return steps.joinToString("; ")
     }
 
+    /**
+     * The app was added to the bubble again before its move to full screen began: it
+     * has already left [id] for its new display, so [id] goes in DESTROY mode. A plain
+     * release would let SystemUI pull the app off its new display to the main screen.
+     */
     private fun releaseOnly(id: Int?): String {
         val what = "added to the bubble again before the move began"
         if (id == null) return "$what; no display to release"
-        return try {
-            ExtendService.svc?.destroyVirtualDisplay(id)
-            "$what; only the old display $id released"
-        } catch (e: Exception) {
-            "$what; releasing the old display $id failed: ${e.javaClass.simpleName}: ${e.message}"
-        }
+        return "$what; old display $id only: ${LeftDisplayRelease.release(ExtendService.svc, id)}"
     }
 
     private fun mainScreenFocus(svc: IRootService): String {

@@ -65,6 +65,12 @@ class BubbleController(
     // injection runs on TouchInjector's dedicated input thread.
     private val io = Executors.newSingleThreadExecutor()
 
+    // Fire-and-forget shell work (30 fps caps, window dumps) gets its own thread, so
+    // a slow `cmd game` or dumpsys (up to the root process's 30 s command timeout)
+    // never holds back the session moves queued on [io]. Single-threaded, so a cap
+    // and its removal for one app still run in the order they were queued.
+    private val shellIo = Executors.newSingleThreadExecutor()
+
     // Loading every app's icon takes a while: it runs on its own thread so it
     // never delays session work on [io], and the result is kept for the
     // service's lifetime so the picker opens with the list at once.
@@ -177,8 +183,17 @@ class BubbleController(
     private var shownKey: String? = null
     private var panelSurface: Surface? = null
     private var pickerOpen = false
+    // Apps whose close is still clearing their tasks on io (main thread only).
+    private val pendingExit = HashSet<String>()
+    // Written on main, read from io/wakeIo tasks (rehome poll, moveToFront wait).
+    @Volatile
     private var running = false
+    @Volatile
     private var isShutDown = false
+    // No display may be created between a connect and start(): the connect's orphan
+    // sweep (destroyAllVirtualDisplays) would release it. False until start(), and
+    // again from the moment the root process is lost.
+    private var engineSettled = false
     private var appsGeneration = 0
 
     // T26: extracted focused collaborators (display monitoring, anti-sleep, touch injection, full-screen handoff).
@@ -356,13 +371,14 @@ class BubbleController(
             return
         }
         running = true
+        engineSettled = true
         applyLook(say = false)
         // T8: always initialise display watching, leftover wake-lock cleanup and
         // stale FPS-cap cleanup before returning early when expanded is already showing.
         displayMonitor.watchDisplays()
         awakeManager.releaseLeftoverAwake()
         val keep = registry.ordered().map { it.pkg }.toSet()
-        runIo { fpsLimiter.uncapAll(keep) }
+        runShell { fpsLimiter.uncapAll(keep) }
         if (appCache == null) refreshApps(null)
         if (expanded.isShowing) return
         val wasShowing = handle.isShowing
@@ -393,11 +409,18 @@ class BubbleController(
         handle.hide()
         main.removeCallbacksAndMessages(null)
         io.shutdown()
-        try {
-            if (!io.awaitTermination(400L, TimeUnit.MILLISECONDS)) io.shutdownNow()
-        } catch (_: InterruptedException) {
-            io.shutdownNow()
-            Thread.currentThread().interrupt()
+        shellIo.shutdown()
+        // One 400 ms budget for both: a cap still queued must not run after the
+        // cleanup below has removed every cap.
+        val ioDeadline = SystemClock.uptimeMillis() + 400L
+        for (ex in listOf(io, shellIo)) {
+            try {
+                val left = (ioDeadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+                if (!ex.awaitTermination(left, TimeUnit.MILLISECONDS)) ex.shutdownNow()
+            } catch (_: InterruptedException) {
+                ex.shutdownNow()
+                Thread.currentThread().interrupt()
+            }
         }
         touchInjector.shutdown()
         appsIo.shutdownNow()
@@ -420,13 +443,19 @@ class BubbleController(
         val needsCleanup = awakeManager.anyAwake() || prefs.fpsCapped.isNotEmpty()
         if (needsCleanup) {
             val cleanupThread = Thread({
-                try { awakeManager.releaseAllAwake("the bubble shut down") } catch (_: Throwable) {}
+                try { awakeManager.releaseAllAwake("the bubble shut down", sweep = true) } catch (_: Throwable) {}
                 try { if (prefs.fpsCapped.isNotEmpty()) fpsLimiter.uncapAll() } catch (_: Throwable) {}
             }, "bubble-shutdown-cleanup").apply {
                 isDaemon = true
                 start()
             }
-            try { cleanupThread.join(600L) } catch (_: InterruptedException) {}
+            // The service unbinds (and Shizuku removes the root process) right after
+            // this returns, so give the commands time to finish. The join ends as soon
+            // as they do; the cap only bounds a hung Shizuku.
+            try { cleanupThread.join(SHUTDOWN_CLEANUP_MAX_MS) } catch (_: InterruptedException) {}
+            if (cleanupThread.isAlive) {
+                log("wake-lock / fps-cap cleanup still running after $SHUTDOWN_CLEANUP_MAX_MS ms - leftovers are cleared at the next start")
+            }
         } else {
             awakeManager.releaseAllAwake("the bubble shut down")
         }
@@ -453,11 +482,7 @@ class BubbleController(
         all.forEach { s ->
             displayMonitor.forgetStall(s.pkg)
             removeFpsLimit(s.pkg)
-            try {
-                core?.stopVirtualDisplay(s.pkg)
-            } catch (e: Exception) {
-                log("stop ${s.pkg} failed: ${e.javaClass.simpleName}: ${e.message}")
-            }
+            stopAppAndDisplay(s.pkg)
             stopping += s
             main.postDelayed({ stopKeepAlive(s) }, 1200)
         }
@@ -476,6 +501,7 @@ class BubbleController(
     /** The root process died: every display is gone with it. */
     fun onEngineLost() {
         val had = registry.size
+        engineSettled = false
         dismissActiveDialog()
         cancelPendingAdd("the root process was lost")
         cancelAllPendingFpsCaps()
@@ -804,7 +830,7 @@ class BubbleController(
             pendingFpsCaps.remove(key)
             if (isShutDown || !prefs.hiddenFpsCap) return@Runnable
             if (registry.get(key) == null || shownKey == key) return@Runnable
-            runIo { fpsLimiter.cap(key) }
+            runShell { fpsLimiter.cap(key) }
         }
         pendingFpsCaps[key] = task
         main.postDelayed(task, HIDDEN_FPS_CAP_DELAY_MS)
@@ -821,11 +847,11 @@ class BubbleController(
 
     /**
      * Queues removing [pkg]'s 30 fps limit. Also queued while a cap may still be
-     * waiting on io (the setting is on), so the removal always runs after it.
+     * waiting on shellIo (the setting is on), so the removal always runs after it.
      */
     private fun removeFpsLimit(pkg: String) {
         cancelPendingFpsCap(pkg)
-        if (prefs.hiddenFpsCap || fpsLimiter.isCapped(pkg)) runIo { fpsLimiter.uncap(pkg) }
+        if (prefs.hiddenFpsCap || fpsLimiter.isCapped(pkg)) runShell { fpsLimiter.uncap(pkg) }
     }
 
     /** Settings' "Log tap positions": restart the tap log so the next taps are logged. Main thread. */
@@ -843,9 +869,9 @@ class BubbleController(
         log("30 fps for hidden games turned ${if (on) "on" else "off"}")
         if (on) {
             val shown = if (expanded.isShowing) shownKey else null
-            registry.ordered().filter { it.pkg != shown }.forEach { s -> runIo { fpsLimiter.cap(s.pkg) } }
+            registry.ordered().filter { it.pkg != shown }.forEach { s -> runShell { fpsLimiter.cap(s.pkg) } }
         } else {
-            runIo { fpsLimiter.uncapAll() }
+            runShell { fpsLimiter.uncapAll() }
         }
     }
 
@@ -856,7 +882,7 @@ class BubbleController(
         }
         val s = registry.get(key) ?: return
         val c = core
-        if (c == null || ExtendService.svc == null) {
+        if (c == null || ExtendService.svc == null || !engineSettled) {
             fail("Not connected to Shizuku yet. Try again in a moment.")
             return
         }
@@ -881,6 +907,9 @@ class BubbleController(
         }
         val awake = prefs.isAwake(key)
         val hideDecors = shouldHideSystemDecors(key)
+        // Create + launch run here on the main thread (MediaCore -> virtualDisplayReady);
+        // the time is logged with the result, so a slow device shows up in the Logs.
+        val createStart = SystemClock.uptimeMillis()
         try {
             // Lab 8 / v1.5.6: anti-sleep requests ALWAYS_UNLOCKED; non-game apps omit
             // system decorations (flag 512) when enabled so Android's taskbar stays hidden
@@ -890,6 +919,7 @@ class BubbleController(
         } catch (e: Exception) {
             log("creating the display for $key threw ${e.javaClass.simpleName}: ${e.message}")
         }
+        val createMs = SystemClock.uptimeMillis() - createStart
         val id = c.virtualDisplayIds[key]
         if (id == null) {
             fail("Could not create a screen for ${s.label}.")
@@ -900,7 +930,8 @@ class BubbleController(
             log("display $id created for $key: ${s.spec.width}x${s.spec.height} @${s.spec.densityDpi}dpi, " +
                 "state ${state?.let { DisplayDiag.stateName(it) } ?: "not visible to the app"}" +
                 (if (awake) ", anti-sleep on (lock flag asked)" else "") +
-                if (hideDecors) ", system bar hidden (non-game)" else "")
+                (if (hideDecors) ", system bar hidden (non-game)" else "") +
+                "; create + launch took $createMs ms")
             if (awake) awakeManager.syncAwake("$key got its display")
             // Lab 7c: born into a sleeping group (12/12 08:01, unproven) - wake it.
             displayMonitor.wakeDisplay(key, id, "it was created off")
@@ -971,6 +1002,13 @@ class BubbleController(
     }
 
     private fun addApp(item: AppItem) {
+        if (item.packageName in pendingExit) {
+            // Its close is still clearing its tasks on io: add it once that is done,
+            // so the close can never remove the app's new run.
+            log("${item.packageName} is still closing - adding it right after")
+            if (!runIo { main.post { if (!isShutDown) addApp(item) } }) pendingExit.remove(item.packageName)
+            return
+        }
         if (pendingAddPkg != null) {
             log("ignoring duplicate add of ${item.packageName} while $pendingAddPkg is still being added")
             return
@@ -1203,6 +1241,44 @@ class BubbleController(
         }
     }
 
+    /**
+     * Stops [pkg]'s app and releases its display without binder calls on the main
+     * thread. Same order as MediaCore.stopVirtualDisplay: the display id is detached
+     * at once (here, on main, so a quick re-add gets a new display), the app's tasks
+     * are cleared, and the display is released 250 ms later. [addApp] waits for the
+     * task clearing of an app that is still in [pendingExit].
+     */
+    private fun stopAppAndDisplay(pkg: String) {
+        val c = core ?: return
+        val id = c.virtualDisplayIds.remove(pkg)
+        pendingExit += pkg
+        val queued = runIo {
+            val r = try {
+                ExtendService.svc?.exitTasks(pkg)
+            } catch (e: Exception) {
+                "Error: ${e.javaClass.simpleName}: ${e.message}"
+            }
+            main.post {
+                pendingExit.remove(pkg)
+                logging.i("exitTasks $pkg: $r", "Session")
+                if (id != null) main.postDelayed({ runIo { releaseStoppedDisplay(id) } }, STOP_RELEASE_DELAY_MS)
+            }
+        }
+        if (!queued) {
+            // io is shutting down: the service's teardown releases every display.
+            pendingExit.remove(pkg)
+            log("stop $pkg not queued (the bubble is stopping)")
+        }
+    }
+
+    private fun releaseStoppedDisplay(id: Int) {
+        try {
+            ExtendService.svc?.destroyVirtualDisplay(id)
+        } catch (e: Exception) {
+            main.post { log("releasing display $id failed: ${e.javaClass.simpleName}: ${e.message}") }
+        }
+    }
+
     private fun closeApp(key: String) {
         if (awakeManager.isRehoming(key)) {
             log("close ignored for $key while anti-sleep display move is in progress")
@@ -1237,7 +1313,7 @@ class BubbleController(
         }
         if (destroyDisplay) {
             try {
-                if (stopApp) core?.stopVirtualDisplay(s.pkg) else core?.fullScreen(s.pkg)
+                if (stopApp) stopAppAndDisplay(s.pkg) else core?.fullScreen(s.pkg)
             } catch (e: Exception) {
                 log("releasing ${s.pkg} failed: ${e.javaClass.simpleName}: ${e.message}")
             }
@@ -1291,7 +1367,7 @@ class BubbleController(
      * frame and visibility.
      */
     private fun logWindowsOn(key: String, id: Int) {
-        runIo {
+        runShell {
             val r = try {
                 ExtendService.svc?.describeDisplayWindows(id)
             } catch (e: Exception) {
@@ -1735,6 +1811,16 @@ class BubbleController(
         }
     }
 
+    /** Queues fire-and-forget shell work on [shellIo]; false when it could not be queued. */
+    private fun runShell(block: () -> Unit): Boolean {
+        return try {
+            shellIo.execute(block)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun log(msg: String) = logging.i(msg, TAG)
 
     private fun toast(msg: String) {
@@ -1748,6 +1834,10 @@ class BubbleController(
 
     private companion object {
         const val TAG = "Bubble"
+        /** Upper bound for the wake-lock / fps-cap cleanup at shutdown (ends early when done). */
+        const val SHUTDOWN_CLEANUP_MAX_MS = 2000L
+        /** A stopped app's display is released this long after its tasks are cleared (as MediaCore did). */
+        const val STOP_RELEASE_DELAY_MS = 250L
         /** Lab 8d: a stuck app starts again this long after it was stopped. */
         const val RESTART_RELAUNCH_MS = 400L
         /**
