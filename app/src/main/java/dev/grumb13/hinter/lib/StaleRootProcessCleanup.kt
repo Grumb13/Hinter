@@ -15,7 +15,7 @@ import java.io.File
  * spawns a new `:rootsvc` for the new `versionCode`, leaving the previous
  * version's `:rootsvc` alive with any virtual displays it created still pinned
  * in Android's DisplayManagerService. Killing exact-name sibling `:rootsvc`
- * processes (never `myPid`, never a different flavor such as `.lab:rootsvc`)
+ * processes (never `myPid`, never another package's `:rootsvc`)
  * triggers binder death cleanup in `DisplayManagerService` immediately.
  */
 object StaleRootProcessCleanup {

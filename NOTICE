@@ -12,6 +12,15 @@ Upstream Attribution
 --------------------
 Hinter originated as a heavily rewritten derivative of Extendroid
 (https://github.com/legendsayantan/Extendroid), originally created by
-legendsayantan and licensed under the GNU General Public License v3.
-Core low-level virtual display and activity-routing helpers retain
-original author attributions in their source headers.
+legendsayantan (Sayantan Paul) and licensed under the GNU General Public
+License v3.0.
+
+Portions Copyright (C) 2025-2026 Sayantan Paul (legendsayantan).
+
+Modification notice
+-------------------
+Hinter is a modified version of Extendroid. It was forked in December 2026
+and has been changed substantially since then; every change is recorded in
+this repository's git history. Core low-level virtual display and
+activity-routing helpers retain the original author attribution
+(@author legendsayantan) in their source files.
