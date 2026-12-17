@@ -1,10 +1,12 @@
 package dev.grumb13.hinter.bubble
 
 /**
- * Caps games that sit hidden in the bubble at [FPS] frames per second with
- * Android's Game Mode (`cmd game`, run as shell by the Shizuku process), and
- * puts their previous game mode back when they are shown, sent to full screen
- * or closed. A game keeps running while capped; it only draws fewer frames.
+ * Caps games in the bubble at a frame rate with Android's Game Mode (`cmd game`,
+ * run as shell by the Shizuku process), and puts their previous game mode back
+ * when the limit no longer applies, they go to full screen, or they are closed.
+ * Which limit applies is decided by [FpsPolicy] (1.6.5: hidden, screen off, hot;
+ * [FPS] is only the default). A game keeps running while capped; it only draws
+ * fewer frames.
  *
  * The previous mode is saved ([save]) BEFORE the cap is set, so a crash or a
  * lost Shizuku connection can always be undone later ([uncapAll] at start).
@@ -50,14 +52,36 @@ class HiddenFpsLimiter(
 
     fun isCapped(pkg: String): Boolean = state().containsKey(pkg)
 
-    fun cap(pkg: String) = synchronized(opLock) {
+    // 1.6.5: the limit set per capped package in this run. Unknown after a restart
+    // (the cap came from an earlier run), so the next [cap] sets it again.
+    private val fpsNow = ConcurrentHashMap<String, Int>()
+
+    /** The limit this app set on [pkg] in this run, or null (none, or not known yet). */
+    fun limitOf(pkg: String): Int? = if (isCapped(pkg)) fpsNow[pkg] else null
+
+    /**
+     * Limits [pkg] to [fps]. When this app already capped it, only the number
+     * changes (the saved previous game mode stays). [why] is for the log.
+     */
+    fun cap(pkg: String, fps: Int = FPS, why: String = "hidden") = synchronized(opLock) {
         if (!supported()) {
             log("fps limit for $pkg not set: requires Android 13+")
             return
         }
         if (pkg in notGames) return
         val current = state()
-        if (current.containsKey(pkg)) return
+        if (current.containsKey(pkg)) {
+            val before = fpsNow[pkg]
+            if (before == fps) return
+            val r = shell("$CMD set --fps $fps $pkg")
+            if (isSetFailed(r)) {
+                log("fps limit for $pkg not changed to $fps ($why): ${if (r == null) "no connection to Shizuku" else oneLine(r)}")
+                return
+            }
+            fpsNow[pkg] = fps
+            log("fps limit for $pkg ${before ?: "?"} -> $fps ($why)")
+            return
+        }
         val modes = shell("$CMD list-modes $pkg")
         val mode = currentMode(modes)
         when {
@@ -81,14 +105,15 @@ class HiddenFpsLimiter(
         }
         current[pkg] = mode!!
         persistState(current)
-        val r = shell("$CMD set --fps $FPS $pkg")
+        val r = shell("$CMD set --fps $fps $pkg")
         if (isSetFailed(r)) {
             current.remove(pkg)
             persistState(current)
-            log("fps limit $FPS for hidden $pkg failed (rolled back): ${oneLine(r)}")
+            log("fps limit $fps for $pkg ($why) failed (rolled back): ${oneLine(r)}")
             return
         }
-        log("fps limit $FPS for hidden $pkg (game mode was $mode): ${oneLine(r)}")
+        fpsNow[pkg] = fps
+        log("fps limit $fps for $pkg ($why; game mode was $mode): ${oneLine(r)}")
     }
 
     /** Puts [pkg]'s previous game mode back; does nothing when this app never capped it. */
@@ -109,6 +134,7 @@ class HiddenFpsLimiter(
             return
         }
         current.remove(pkg)
+        fpsNow.remove(pkg)
         persistState(current)
         log("fps limit removed for $pkg (game mode $mode): ${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}")
     }

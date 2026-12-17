@@ -3,6 +3,7 @@ package dev.grumb13.hinter
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.bubble.IconSize
 import dev.grumb13.hinter.bubble.PanelSize
 
@@ -43,11 +44,44 @@ class Prefs(val context: Context) {
         return nowFavorite
     }
 
-    /** Main screen switch: cap games hidden in the bubble at 30 fps (Android Game Mode). Off by default. */
-    var hiddenFpsCap: Boolean
-        get() = prefs.getBoolean("hiddenFpsCap", false)
+    /**
+     * 1.6.5 Settings → Performance → Hidden games: 60 (no limit, the default) / 45 / 30 / 15.
+     * Until it is set, it follows 1.6.4's switch "30 fps for hidden games" (on = 30).
+     */
+    var hiddenFps: Int
+        get() = if (prefs.contains("hiddenFps")) {
+            FpsPolicy.sanitize(prefs.getInt("hiddenFps", FpsPolicy.HIDDEN_DEFAULT), FpsPolicy.HIDDEN_CHOICES, FpsPolicy.HIDDEN_DEFAULT)
+        } else {
+            FpsPolicy.hiddenFromOldSwitch(if (prefs.contains("hiddenFpsCap")) prefs.getBoolean("hiddenFpsCap", false) else null)
+        }
         set(value) {
-            prefs.edit { putBoolean("hiddenFpsCap", value) }
+            prefs.edit { putInt("hiddenFps", value) }
+        }
+
+    /** True when the hidden-games row sets a limit. */
+    val hiddenFpsCap: Boolean get() = hiddenFps < FpsPolicy.NO_LIMIT
+
+    /** 1.6.5 Settings → Performance → Screen off (moon apps, phone screen off): 60 / 45 / 30 (default) / 15. */
+    var screenOffFps: Int
+        get() = FpsPolicy.sanitize(
+            prefs.getInt("screenOffFps", FpsPolicy.SCREEN_OFF_DEFAULT), FpsPolicy.SCREEN_OFF_CHOICES, FpsPolicy.SCREEN_OFF_DEFAULT
+        )
+        set(value) {
+            prefs.edit { putInt("screenOffFps", value) }
+        }
+
+    /** 1.6.5 Settings → Performance → When the phone is hot (the shown app): 60 (default) / 45 / 30. */
+    var hotFps: Int
+        get() = FpsPolicy.sanitize(prefs.getInt("hotFps", FpsPolicy.HOT_DEFAULT), FpsPolicy.HOT_CHOICES, FpsPolicy.HOT_DEFAULT)
+        set(value) {
+            prefs.edit { putInt("hotFps", value) }
+        }
+
+    /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). On by default. */
+    var measureHitches: Boolean
+        get() = prefs.getBoolean("measureHitches", true)
+        set(value) {
+            prefs.edit { putBoolean("measureHitches", value) }
         }
 
     /** Hide Android's secondary-display taskbar and extra status bar in non-game apps. On by default. */

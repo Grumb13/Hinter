@@ -60,6 +60,39 @@ class HiddenFpsLimiterTest {
     }
 
     @Test
+    fun cap_changesOnlyTheNumber_whenAlreadyCapped() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val store = HashMap<String, String>()
+        val logs = ArrayList<String>()
+        val l = limiter(sh, store, logs)
+        l.cap("com.game", 30)
+        l.cap("com.game", 15, "screen off")
+        l.cap("com.game", 15, "screen off")
+        assertEquals(
+            listOf("/system/bin/cmd game set --fps 30 com.game", "/system/bin/cmd game set --fps 15 com.game"),
+            sh.commands.filter { it.contains(" set ") }
+        )
+        assertEquals(1, sh.commands.count { it.contains("list-modes") })
+        assertEquals(mapOf("com.game" to "standard"), store)
+        assertEquals(15, l.limitOf("com.game"))
+        assertTrue(logs.any { it.contains("30 -> 15 (screen off)") })
+    }
+
+    @Test
+    fun cap_fromAnEarlierRun_setsTheNumberAgain_andUncapForgetsIt() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val store = hashMapOf("com.game" to "standard")
+        val l = limiter(sh, store)
+        assertNull(l.limitOf("com.game"))
+        l.cap("com.game", 45)
+        assertEquals("/system/bin/cmd game set --fps 45 com.game", sh.commands.last())
+        assertEquals(45, l.limitOf("com.game"))
+        l.uncap("com.game")
+        assertNull(l.limitOf("com.game"))
+        assertFalse(l.isCapped("com.game"))
+    }
+
+    @Test
     fun cap_twice_setsOnce() {
         val sh = FakeShell().apply { modes["com.game"] = "standard" }
         val store = HashMap<String, String>()

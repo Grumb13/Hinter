@@ -38,24 +38,19 @@
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
+            <!-- 1.6.5: every frame-rate setting in one card (Performance). -->
             <LinearLayout
+                    android:id="@+id/perfCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:orientation="vertical"
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="16dp">
-
-                <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
 
                     <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/main_power_title"
+                            android:text="@string/main_perf_title"
                             android:textAllCaps="true"
                             android:letterSpacing="0.08"
                             android:textColor="?android:attr/textColorSecondary"
@@ -66,27 +61,195 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="@string/main_fps_limit"
+                            android:text="@string/main_perf_hidden"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="16sp"
                             android:textStyle="bold"/>
-
                     <TextView
-                            android:id="@+id/fpsDesc"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="@string/main_fps_limit_desc"
+                            android:text="@string/main_perf_hidden_desc"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="13sp"/>
-                </LinearLayout>
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/perfHiddenGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:contentDescription="@string/main_perf_hidden"
+                            app:singleSelection="true"
+                            app:selectionRequired="true">
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/fpsSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:contentDescription="@string/main_fps_limit"/>
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHidden0"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHidden1"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHidden2"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHidden3"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:text="@string/main_perf_screen_off"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textSize="16sp"
+                            android:textStyle="bold"/>
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/main_perf_screen_off_desc"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:textSize="13sp"/>
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/perfOffGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:contentDescription="@string/main_perf_screen_off"
+                            app:singleSelection="true"
+                            app:selectionRequired="true">
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfOff0"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfOff1"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfOff2"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfOff3"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:text="@string/main_perf_hot"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textSize="16sp"
+                            android:textStyle="bold"/>
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/main_perf_hot_desc"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:textSize="13sp"/>
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/perfHotGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:contentDescription="@string/main_perf_hot"
+                            app:singleSelection="true"
+                            app:selectionRequired="true">
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHot0"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHot1"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfHot2"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                    <TextView
+                            android:id="@+id/perfFoot"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/main_perf_foot"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:textSize="13sp"/>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -357,16 +520,9 @@
             <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:orientation="vertical"
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="16dp">
-
-                <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
 
                     <TextView
                             android:layout_width="wrap_content"
@@ -378,30 +534,83 @@
                             android:textSize="12sp"
                             android:textStyle="bold"/>
 
-                    <TextView
-                            android:layout_width="wrap_content"
+                    <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="@string/main_log_tap_positions"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp"
-                            android:textStyle="bold"/>
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                    <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                            <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/main_measure_hitches"
+                                    android:textColor="?android:attr/textColorPrimary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+
+                            <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/main_measure_hitches_desc"
+                                    android:textColor="?android:attr/textColorSecondary"
+                                    android:textSize="13sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/measureHitchesSwitch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:contentDescription="@string/main_measure_hitches"/>
+                    </LinearLayout>
+
+                    <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/main_log_tap_positions_desc"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="13sp"/>
-                </LinearLayout>
+                            android:layout_marginTop="16dp"
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/tapPositionsSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:contentDescription="@string/main_log_tap_positions"/>
+                        <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                            <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/main_log_tap_positions"
+                                    android:textColor="?android:attr/textColorPrimary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+
+                            <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/main_log_tap_positions_desc"
+                                    android:textColor="?android:attr/textColorSecondary"
+                                    android:textSize="13sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/tapPositionsSwitch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:contentDescription="@string/main_log_tap_positions"/>
+                    </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

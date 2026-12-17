@@ -11,13 +11,17 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.slider.Slider
 import com.google.android.material.materialswitch.MaterialSwitch
+import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.services.ExtendService
 import kotlin.math.roundToInt
 
-/** Sidebar placement, the independent hidden-game FPS cap, and Logs. */
+/** Performance (frame-rate limits), display, sidebar placement, Logs and troubleshooting. */
 class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private val prefs by lazy { Prefs(requireContext().applicationContext) }
     private val hideButtons = intArrayOf(R.id.sidebarHide0, R.id.sidebarHide1, R.id.sidebarHide2, R.id.sidebarHide3)
+    private val hiddenButtons = intArrayOf(R.id.perfHidden0, R.id.perfHidden1, R.id.perfHidden2, R.id.perfHidden3)
+    private val offButtons = intArrayOf(R.id.perfOff0, R.id.perfOff1, R.id.perfOff2, R.id.perfOff3)
+    private val hotButtons = intArrayOf(R.id.perfHot0, R.id.perfHot1, R.id.perfHot2)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -52,18 +56,13 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     private fun refresh() {
         val root = view ?: return
-        val fpsSwitch = root.findViewById<MaterialSwitch>(R.id.fpsSwitch)
-        val fpsDesc = root.findViewById<TextView>(R.id.fpsDesc)
-        val fpsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        fpsSwitch.setOnCheckedChangeListener(null)
-        fpsSwitch.isEnabled = fpsSupported
-        fpsSwitch.isChecked = fpsSupported && prefs.hiddenFpsCap
-        fpsDesc.setText(if (fpsSupported) R.string.main_fps_limit_desc else R.string.main_fps_limit_unsupported)
-        if (fpsSupported) {
-            fpsSwitch.setOnCheckedChangeListener { _, checked ->
-                prefs.hiddenFpsCap = checked
-                ExtendService.instance?.controller?.onHiddenFpsSettingChanged(checked)
-            }
+        refreshPerformance(root)
+        val hitchSwitch = root.findViewById<MaterialSwitch>(R.id.measureHitchesSwitch)
+        hitchSwitch.setOnCheckedChangeListener(null)
+        hitchSwitch.isChecked = prefs.measureHitches
+        hitchSwitch.setOnCheckedChangeListener { _, checked ->
+            // Read when the panel next shows an app.
+            prefs.measureHitches = checked
         }
         val hideBarSwitch = root.findViewById<MaterialSwitch>(R.id.hideSystemBarSwitch)
         hideBarSwitch.setOnCheckedChangeListener(null)
@@ -79,6 +78,53 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             ExtendService.instance?.controller?.onTapPositionLoggingChanged(checked)
         }
         refreshSidebar(root)
+    }
+
+    /**
+     * 1.6.5 Performance card: one button row per frame-rate setting. A choice is
+     * saved and handed to the running bubble at once (every app gets its new limit).
+     */
+    private fun refreshPerformance(root: View) {
+        val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        root.findViewById<TextView>(R.id.perfFoot)
+            .setText(if (supported) R.string.main_perf_foot else R.string.main_fps_limit_unsupported)
+        bindFpsGroup(root, R.id.perfHiddenGroup, hiddenButtons, FpsPolicy.HIDDEN_CHOICES, prefs.hiddenFps, supported) {
+            prefs.hiddenFps = it
+        }
+        bindFpsGroup(root, R.id.perfOffGroup, offButtons, FpsPolicy.SCREEN_OFF_CHOICES, prefs.screenOffFps, supported) {
+            prefs.screenOffFps = it
+        }
+        bindFpsGroup(root, R.id.perfHotGroup, hotButtons, FpsPolicy.HOT_CHOICES, prefs.hotFps, supported) {
+            prefs.hotFps = it
+        }
+    }
+
+    private fun bindFpsGroup(
+        root: View,
+        groupId: Int,
+        buttonIds: IntArray,
+        choices: IntArray,
+        current: Int,
+        enabled: Boolean,
+        save: (Int) -> Unit
+    ) {
+        val group = root.findViewById<MaterialButtonToggleGroup>(groupId)
+        group.clearOnButtonCheckedListeners()
+        buttonIds.forEachIndexed { i, id ->
+            root.findViewById<MaterialButton>(id).apply {
+                text = choices[i].toString()
+                isEnabled = enabled
+            }
+        }
+        group.isEnabled = enabled
+        group.check(buttonIds[choices.indexOf(current).coerceAtLeast(0)])
+        group.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            val index = buttonIds.indexOf(id)
+            if (index < 0) return@addOnButtonCheckedListener
+            save(choices[index])
+            ExtendService.instance?.controller?.onFpsSettingsChanged()
+        }
     }
 
     /** Stored controls are restored on tab entry; a change moves the handle live. */

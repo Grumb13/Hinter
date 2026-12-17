@@ -54,6 +54,10 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
     private val toDisplay = Matrix()
     private val stats = FrameStats()
 
+    // 1.6.5: why Hinter's UI thread pauses while an app is shown (Settings → Troubleshooting).
+    private val hitchWatch = PanelHitchWatch()
+    private val prefs = dev.grumb13.hinter.Prefs(ctx.applicationContext)
+
     // Lab 8d: frames drawn since the last look, for the hang check (main thread).
     private var frameCount = 0L
     private var lookedFrames = 0L
@@ -123,6 +127,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         }
         texture = tv
         addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (prefs.measureHitches) hitchWatch.start()
     }
 
     /**
@@ -184,7 +189,17 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
 
     fun clear() {
         val k = key
-        val summary = stats.summary(System.currentTimeMillis(), System.nanoTime())
+        val frames = stats.summary(System.currentTimeMillis(), System.nanoTime())
+        val hitches = hitchWatch.stop()
+        val summary = when {
+            frames == null -> null
+            hitches == null -> frames
+            !threadInfoLogged -> {
+                threadInfoLogged = true
+                "$frames; $hitches; ${PanelHitchWatch.threadInfo()}"
+            }
+            else -> "$frames; $hitches"
+        }
         stats.reset()
         onFirstFrame = null
         onNextFrame = null
@@ -206,5 +221,10 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         val l = listener
         if (l != null) l.onPanelTouch(k, copy) else copy.recycle()
         return true
+    }
+
+    private companion object {
+        // The thread priorities and CPU group go into the first hitch-watch line per process.
+        var threadInfoLogged = false
     }
 }

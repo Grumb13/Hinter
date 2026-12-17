@@ -30,9 +30,14 @@
     </plurals>
     <string name="action_turn_off">Turn off</string>
     <string name="action_cancel">Cancel</string>
-    <string name="main_power_title">Battery</string>
-    <string name="main_fps_limit">30 fps for hidden games</string>
-    <string name="main_fps_limit_desc">Games in the bubble that you are not looking at run at 30 fps and get full speed back when you open them. Uses Android\'s Game Mode, so apps that are not games keep full speed. Experimental: the Logs show the real frame rate.</string>
+    <string name="main_perf_title">Performance</string>
+    <string name="main_perf_hidden">Hidden games</string>
+    <string name="main_perf_hidden_desc">Games in the bubble that you are not looking at. They get full speed back when you open them.</string>
+    <string name="main_perf_screen_off">Screen off</string>
+    <string name="main_perf_screen_off_desc">Games you keep running with the moon while the phone screen is off. The setting above applies again when the screen comes on.</string>
+    <string name="main_perf_hot">When the phone is hot</string>
+    <string name="main_perf_hot_desc">The game you are looking at in the panel, from the first heat level. Full speed again when the phone has cooled down.</string>
+    <string name="main_perf_foot">Frames per second. 60 = no limit from Hinter. Uses Android\'s Game Mode, so apps that are not games keep full speed. The Logs show the real frame rate.</string>
     <string name="main_fps_limit_unsupported">Requires Android 13 or higher (Android Game Mode).</string>
     <string name="main_display_title">Display</string>
     <string name="main_hide_system_bar">Hide system bar in apps</string>
@@ -44,6 +49,8 @@
     <string name="size_medium_short">M</string>
     <string name="size_large_short">L</string>
     <string name="main_troubleshoot_title">Troubleshooting</string>
+    <string name="main_measure_hitches">Measure hitches in the panel</string>
+    <string name="main_measure_hitches_desc">When an app leaves the panel, the Logs say why the panel paused: busy, waiting to draw, or no CPU time. About 10 tiny checks a second, only while the panel is open.</string>
     <string name="main_log_tap_positions">Log tap positions</string>
     <string name="main_log_tap_positions_desc">Writes where you tap inside the bubble to the Logs, to find taps that do not reach the app. Exported logs then show those positions, which can give away a PIN or typed text. Turns itself off when the bubble stops.</string>
     <string name="setup_ready">Ready</string>

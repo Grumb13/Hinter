@@ -37,6 +37,7 @@ internal class DisplayMonitor(
     private val isAwake: (String) -> Boolean,
     private val onDisplayRemovedForAwake: (Int) -> Unit,
     private val onPhoneScreenOff: (what: String, displayStates: String) -> Unit,
+    private val onThermalChanged: () -> Unit,
     private val onResumeRings: () -> Unit,
     private val onRefreshRings: () -> Unit,
     private val onEnsureHandle: (why: String) -> Unit,
@@ -416,6 +417,9 @@ internal class DisplayMonitor(
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     private var lastThermal: Int? = null
 
+    /** 1.6.5: the last thermal status Android reported (-1 before the first). Main thread. */
+    val thermalStatus: Int get() = lastThermal ?: -1
+
     /**
      * 1.6.4: logs the phone's thermal status when Android reports a change (it calls
      * back; nothing is polled). Hitches in the panel roughly tripled at status 1
@@ -432,6 +436,7 @@ internal class DisplayMonitor(
             } else if (before != status) {
                 log("thermal status $before -> $status (${thermalName(status)})")
             }
+            if (before != status) onThermalChanged()
         }
         try {
             pm.addThermalStatusListener({ r -> main.post(r) }, l)
