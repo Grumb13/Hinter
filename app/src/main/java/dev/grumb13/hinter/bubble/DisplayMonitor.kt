@@ -119,6 +119,7 @@ internal class DisplayMonitor(
      * delivers display STATE changes only when asked with EVENT_TYPE_DISPLAY_STATE.
      */
     fun watchDisplays() {
+        watchThermal()
         if (displayWatchOn) return
         val dm = displayManager ?: return
         mainState = stateOf(Display.DEFAULT_DISPLAY)
@@ -392,8 +393,62 @@ internal class DisplayMonitor(
         val thermal = pm?.currentThermalStatus ?: -1
         log(
             "panel $key: $summary; refresh start->end: screen ${formatHz(start?.screenHz)}->${formatHz(d0)}, " +
-                "bubble display ${formatHz(start?.displayHz)}->${formatHz(vd)}; battery saver $saver; thermal status $thermal"
+                "bubble display ${formatHz(start?.displayHz)}->${formatHz(vd)}; battery saver $saver; thermal status $thermal" +
+                "; thermal headroom ${thermalHeadroom(pm)}"
         )
+    }
+
+    /**
+     * 1.6.4: how close the phone is to slowing down for heat, forecast 10 s ahead
+     * (1.0 = it starts throttling). One call when a panel closes; Android rate-limits
+     * it and answers NaN when asked too often or when the phone does not report it.
+     */
+    private fun thermalHeadroom(pm: PowerManager?): String {
+        if (pm == null || Build.VERSION.SDK_INT < 30) return "n/a"
+        val h = try {
+            pm.getThermalHeadroom(10)
+        } catch (_: Exception) {
+            Float.NaN
+        }
+        return if (h.isNaN()) "n/a" else String.format(Locale.ROOT, "%.2f", h)
+    }
+
+    private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+    private var lastThermal: Int? = null
+
+    /**
+     * 1.6.4: logs the phone's thermal status when Android reports a change (it calls
+     * back; nothing is polled). Hitches in the panel roughly tripled at status 1
+     * (light) in Marco's log of 17/12, so the log has to show when that began.
+     */
+    private fun watchThermal() {
+        if (thermalListener != null) return
+        val pm = ctx.getSystemService(PowerManager::class.java) ?: return
+        val l = PowerManager.OnThermalStatusChangedListener { status ->
+            val before = lastThermal
+            lastThermal = status
+            if (before == null) {
+                log("thermal status $status (${thermalName(status)}) when the bubble started")
+            } else if (before != status) {
+                log("thermal status $before -> $status (${thermalName(status)})")
+            }
+        }
+        try {
+            pm.addThermalStatusListener({ r -> main.post(r) }, l)
+            thermalListener = l
+        } catch (e: Exception) {
+            log("thermal watch not available: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun unwatchThermal() {
+        val l = thermalListener ?: return
+        thermalListener = null
+        lastThermal = null
+        try {
+            ctx.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(l)
+        } catch (_: Exception) {
+        }
     }
 
     fun refreshRates(id: Int?): Pair<Float?, Float?> {
@@ -421,6 +476,7 @@ internal class DisplayMonitor(
     }
 
     fun unregisterWatch() {
+        unwatchThermal()
         if (displayWatchOn) {
             displayWatchOn = false
             try {
@@ -435,6 +491,18 @@ internal class DisplayMonitor(
     private class PanelStart(val display: Int, val screenHz: Float?, val displayHz: Float?)
 
     companion object {
+        /** PowerManager.THERMAL_STATUS_* as a word for the log. */
+        fun thermalName(status: Int): String = when (status) {
+            0 -> "none"
+            1 -> "light"
+            2 -> "moderate"
+            3 -> "severe"
+            4 -> "critical"
+            5 -> "emergency"
+            6 -> "shutdown"
+            else -> "unknown"
+        }
+
         const val MAX_DISPLAY_DIAGS = 8
         const val OFF_DIAG_DELAY_MS = 500L
         const val WAKE_CHECK_MS = 300L

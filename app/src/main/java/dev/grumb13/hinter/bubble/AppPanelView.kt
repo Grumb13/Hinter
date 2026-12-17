@@ -112,7 +112,8 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
             // whether the black cover may lift, and on the very first frame it still
             // read false, so an app that only drew once hung in the 1.5 s cover timeout.
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                stats.onFrame(System.nanoTime())
+                // st.timestamp: when the game made this frame (1.6.4, see FrameStats).
+                stats.onFrame(System.nanoTime(), st.timestamp)
                 frameCount++
                 val first = !sawFrame
                 if (first) sawFrame = true
@@ -183,7 +184,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
 
     fun clear() {
         val k = key
-        val summary = stats.summary()
+        val summary = stats.summary(System.currentTimeMillis(), System.nanoTime())
         stats.reset()
         onFirstFrame = null
         onNextFrame = null
