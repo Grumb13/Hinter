@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Grumb13/Hinter/releases"><img src="https://img.shields.io/github/v/release/Grumb13/Hinter?color=2CECA3&label=Release&style=flat-square" alt="Latest Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2CECA3?style=flat-square" alt="GPL-3.0 License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-2CECA3?style=flat-square" alt="GPL-3.0-only License" /></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" />
   <a href="https://shizuku.rikka.app/"><img src="https://img.shields.io/badge/Requires-Shizuku-5C6BC0?style=flat-square" alt="Requires Shizuku" /></a>
 </p>
@@ -22,12 +22,13 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 - **Edge Sidebar & Floating Panels** — Swipe inward from your chosen screen edge to open running apps or launch new ones without leaving what you are doing. Hold and drag to reposition the handle.
 - **Liquid Drop & Iris Reveal Animations** — Fluid droplet morphing directly from/into the sidebar icon, with circular iris transitions when switching between open apps.
 - **Anti-Sleep Mode** — Keep individual apps or games alive on their own virtual display even when your phone screen turns off, without keeping your main screen awake.
-- **30 FPS Background Cap (Android 13+)** — Automatically caps hidden games to 30 fps via Android Game Mode to save battery, and restores full speed the instant you open them.
+- **30 FPS Background Cap (Android 13+, optional)** — When switched on (off by default), caps hidden games to 30 fps via Android Game Mode to save battery, and restores full speed the instant you open them. Works for apps that declare themselves as games.
 - **Clean Non-Game Windows** — Optionally hides Android's secondary-display taskbar and extra status bar in regular apps while preserving full 60+ fps pacing for games.
 - **Instant Full-Screen Handoff** — Move a running app seamlessly between Hinter and your main screen (foreground or background) without losing state.
 - **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
 - **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, stall detection with self-healing display recovery, searchable/exportable logs, and a Quick Settings toggle.
 - **Zero Telemetry, Zero Network Permission** — 100% local on-device. Hinter does not request `INTERNET` permission.
+- **Private Logs by Default** — Exported logs never contain where you tapped. Tap-position logging is a troubleshooting switch that turns itself off again when the bubble stops.
 
 ---
 
@@ -44,7 +45,7 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 ## Installation
 
 1. Install and start **[Shizuku](https://shizuku.rikka.app/)**.
-2. Download the latest `Hinter-v*.apk` from **[GitHub Releases](https://github.com/Grumb13/Hinter/releases)**.
+2. Download the latest `Hinter-v*.apk` from **[GitHub Releases](https://github.com/Grumb13/Hinter/releases)**. Each release also lists a `.sha256` checksum.
 3. Open **Hinter**, grant Shizuku + overlay permissions, and toggle **Show bubble** on.
 4. Swipe inward from the edge handle to add your first app.
 
@@ -81,6 +82,6 @@ To build a release APK locally signed with the debug key for testing:
 
 ## License & Attribution
 
-Hinter is free and open-source software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Hinter is free and open-source software licensed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-Originally derived from [Extendroid](https://github.com/legendsayantan/Extendroid) by `legendsayantan` (GPL-3.0), and extensively redesigned and rewritten into a standalone floating-sidebar application.
+Originally derived from [Extendroid](https://github.com/legendsayantan/Extendroid) by Sayantan Paul (`legendsayantan`), licensed under GPL-3.0, and extensively redesigned and rewritten into a standalone floating-sidebar application. Portions Copyright (C) 2025-2026 Sayantan Paul.
