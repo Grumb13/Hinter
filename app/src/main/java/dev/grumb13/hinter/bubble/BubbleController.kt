@@ -257,7 +257,8 @@ class BubbleController(
                 else -> svc.dispatch(event, id)
             }
         },
-        log = ::log
+        log = ::log,
+        logPositions = { prefs.logTapPositions }
     )
 
     private val fullScreenHandoff: FullScreenHandoff = FullScreenHandoff(
@@ -370,7 +371,10 @@ class BubbleController(
             return
         }
         refreshRings()
-        if (!wasShowing) log("sidebar shown (${registry.size} apps)")
+        if (!wasShowing) {
+            log("sidebar shown (${registry.size} apps)")
+            if (prefs.logTapPositions) log("tap positions are logged (troubleshooting setting, off when the bubble stops)")
+        }
         scheduleRingTick()
     }
 
@@ -425,6 +429,11 @@ class BubbleController(
             try { cleanupThread.join(600L) } catch (_: InterruptedException) {}
         } else {
             awakeManager.releaseAllAwake("the bubble shut down")
+        }
+        // The troubleshooting opt-in lasts one bubble run, so it is never left on by accident.
+        if (prefs.logTapPositions) {
+            prefs.logTapPositions = false
+            log("tap positions are no longer logged (switched off with the bubble)")
         }
         log("bubble shut down")
     }
@@ -817,6 +826,14 @@ class BubbleController(
     private fun removeFpsLimit(pkg: String) {
         cancelPendingFpsCap(pkg)
         if (prefs.hiddenFpsCap || fpsLimiter.isCapped(pkg)) runIo { fpsLimiter.uncap(pkg) }
+    }
+
+    /** Settings' "Log tap positions": restart the tap log so the next taps are logged. Main thread. */
+    fun onTapPositionLoggingChanged(on: Boolean) {
+        if (isShutDown) return
+        if (on) touchInjector.restartTapLog()
+        log(if (on) "tap positions are logged (troubleshooting setting, off when the bubble stops)"
+            else "tap positions are no longer logged")
     }
 
     /** Main screen switch: caps every hidden app now, or removes every cap. */

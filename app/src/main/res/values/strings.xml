@@ -37,6 +37,9 @@
     <string name="main_display_title">Display</string>
     <string name="main_hide_system_bar">Hide system bar in apps</string>
     <string name="main_hide_system_bar_desc">Hides Android\'s bottom taskbar and extra status bar in regular apps. Games keep system decorations for smooth 60 fps. Applies to newly opened apps.</string>
+    <string name="main_troubleshoot_title">Troubleshooting</string>
+    <string name="main_log_tap_positions">Log tap positions</string>
+    <string name="main_log_tap_positions_desc">Writes where you tap inside the bubble to the Logs, to find taps that do not reach the app. Exported logs then show those positions, which can give away a PIN or typed text. Turns itself off when the bubble stops.</string>
     <string name="setup_ready">Ready</string>
     <string name="status_start_failed">Could not start the bubble: %1$s</string>
     <string name="status_open_failed">Could not open that screen on this device.</string>

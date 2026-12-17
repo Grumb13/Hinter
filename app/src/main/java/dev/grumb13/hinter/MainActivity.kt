@@ -79,13 +79,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (intent?.action == ACTION_AUTOSTART || intent?.hasExtra(EXTRA_AUTOSTART) == true) {
-            // Clear both, or the flag is still set on the next onResume (e.g. after a
+        val launch = intent
+        if (launch != null && launch.hasExtra(EXTRA_AUTOSTART)) {
+            // Clear the flag, or it is still set on the next onResume (e.g. after a
             // rotation) and the app finishes itself again.
-            intent = Intent(intent).apply {
-                action = null
-                removeExtra(EXTRA_AUTOSTART)
-            }
+            intent = Intent(launch).apply { removeExtra(EXTRA_AUTOSTART) }
+            // Only the tile, through the non-exported alias, may autostart. MainActivity
+            // itself is exported (launcher), so any app could send it this extra.
+            if (launch.component?.className != AUTOSTART_ALIAS) return
             if (BubbleSwitch.isReady() && Prefs(applicationContext).bubbleEnabled) {
                 try {
                     BubbleSwitch.start(this)
@@ -185,7 +186,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val STATE_SELECTED_DESTINATION = "selected_destination"
         private const val NAVIGATION_DOCK_TAG = "glass_navigation"
-        const val ACTION_AUTOSTART = "dev.grumb13.hinter.action.autostart"
+        /** The manifest's non-exported activity-alias the tile autostarts through. */
+        const val AUTOSTART_ALIAS = "dev.grumb13.hinter.AutostartAlias"
         const val EXTRA_AUTOSTART = "dev.grumb13.hinter.extra.autostart"
         const val EXTRA_DESTINATION = "dev.grumb13.hinter.extra.destination"
     }

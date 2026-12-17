@@ -58,6 +58,18 @@ class Prefs(val context: Context) {
         }
 
     /**
+     * Troubleshooting opt-in: log where panel taps land, in display pixels. Off by
+     * default because exported logs get shared, and tap positions on a PIN pad or
+     * keyboard inside the bubble give away what was typed. Device-local (runtime_state,
+     * excluded from backup) and switched off again when the bubble stops.
+     */
+    var logTapPositions: Boolean
+        get() = runtimePrefs.getBoolean("logTapPositions", false)
+        set(value) {
+            runtimePrefs.edit { putBoolean("logTapPositions", value) }
+        }
+
+    /**
      * Games whose frame rate this app has capped, each with the game mode it
      * had before (to restore). Written BEFORE a cap is set, so a crash can
      * always be undone on the next start. Stored in device-local runtime_state

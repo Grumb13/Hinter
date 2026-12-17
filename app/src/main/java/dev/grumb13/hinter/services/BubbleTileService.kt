@@ -103,7 +103,10 @@ class BubbleTileService : TileService() {
     }
 
     private fun openApp(autostart: Boolean) {
-        val intent = Intent(this, MainActivity::class.java).addFlags(
+        // Autostart goes through the non-exported alias: MainActivity honours the
+        // extra only when it arrives that way.
+        val intent = (if (autostart) Intent().setClassName(this, MainActivity.AUTOSTART_ALIAS)
+            else Intent(this, MainActivity::class.java)).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         )
         if (autostart) intent.putExtra(MainActivity.EXTRA_AUTOSTART, true)

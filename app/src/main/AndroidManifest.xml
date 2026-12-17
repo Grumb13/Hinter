@@ -64,6 +64,14 @@
             </intent-filter>
         </activity>
 
+        <!-- The Quick Settings tile's "start the bubble" entry into MainActivity. Not
+             exported, so no other app can make Hinter start its foreground service and
+             Shizuku helper; MainActivity only autostarts when launched through it. -->
+        <activity-alias
+                android:name=".AutostartAlias"
+                android:exported="false"
+                android:targetActivity=".MainActivity"/>
+
         <!-- Quick Settings tile: starts and stops the whole app. -->
         <service
                 android:name=".services.BubbleTileService"

@@ -16,6 +16,8 @@ internal class TouchInjector(
     private val sizeLabelForKey: (String) -> String,
     private val dispatchEvent: (event: MotionEvent, displayId: Int, checked: Boolean) -> String,
     private val log: (String) -> Unit,
+    /** Troubleshooting opt-in (Prefs.logTapPositions): include tap positions in the log. */
+    private val logPositions: () -> Boolean = { false },
     private val input: ExecutorService = Executors.newSingleThreadExecutor(),
     private val uptimeMs: () -> Long = { SystemClock.uptimeMillis() }
 ) {
@@ -27,7 +29,9 @@ internal class TouchInjector(
     private var tap: TapProbe? = null
 
     // Diagnosis of taps that don't reach the app: the first taps per service
-    // run are logged in display coordinates (capped, the Logs page is small).
+    // run are logged with their result and latency (capped, the Logs page is
+    // small). Positions only with the troubleshooting opt-in: exported logs get
+    // shared, and positions on a PIN pad or keyboard reveal what was typed.
     private var tapsLogged = 0
 
     // Failed touches are logged once per touch and at most
@@ -55,7 +59,13 @@ internal class TouchInjector(
             touchErrorLogged = false
             tap = if (tapsLogged < MAX_TAPS_LOGGED) {
                 tapsLogged++
-                TapProbe(tapsLogged, id, event.x.toInt(), event.y.toInt(), sizeLabelForKey(key))
+                val withPosition = logPositions()
+                TapProbe(
+                    tapsLogged, id,
+                    if (withPosition) event.x.toInt() else null,
+                    if (withPosition) event.y.toInt() else null,
+                    sizeLabelForKey(key)
+                )
             } else null
         }
         // Every event of a touch goes to the display its DOWN went to, even if
@@ -83,6 +93,11 @@ internal class TouchInjector(
         }
         // The event is queued first; logging (a disk write) never delays it.
         send(event, id, if (checked) probe else null, action)
+    }
+
+    /** Starts the capped tap log over (main thread), e.g. when position logging is switched on. */
+    fun restartTapLog() {
+        tapsLogged = 0
     }
 
     /**
@@ -193,12 +208,14 @@ internal class TouchInjector(
     }
 
     /** One logged tap. Written on the input thread only; logged once, when it ends. */
-    internal class TapProbe(val n: Int, val display: Int, val x: Int, val y: Int, val size: String) {
+    internal class TapProbe(val n: Int, val display: Int, val x: Int?, val y: Int?, val size: String) {
         @Volatile
         var down = "not sent"
 
-        fun line(end: String, result: String) =
-            "tap $n/$MAX_TAPS_LOGGED on display $display at ($x, $y) of $size: DOWN=$down, $end=$result"
+        fun line(end: String, result: String): String {
+            val where = if (x != null && y != null) "at ($x, $y) of $size" else "($size)"
+            return "tap $n/$MAX_TAPS_LOGGED on display $display $where: DOWN=$down, $end=$result"
+        }
     }
 
     /**

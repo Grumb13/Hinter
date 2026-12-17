@@ -71,6 +71,13 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         hideBarSwitch.setOnCheckedChangeListener { _, checked ->
             prefs.hideNonGameSystemBar = checked
         }
+        val tapSwitch = root.findViewById<MaterialSwitch>(R.id.tapPositionsSwitch)
+        tapSwitch.setOnCheckedChangeListener(null)
+        tapSwitch.isChecked = prefs.logTapPositions
+        tapSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.logTapPositions = checked
+            ExtendService.instance?.controller?.onTapPositionLoggingChanged(checked)
+        }
         refreshSidebar(root)
     }
 
