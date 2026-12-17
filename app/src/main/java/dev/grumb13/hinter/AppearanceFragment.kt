@@ -226,7 +226,7 @@ class AppearanceFragment : Fragment() {
             listOf(getString(R.string.look_round), getString(R.string.look_soft), getString(R.string.look_sharp)),
             Corners.entries.indexOf(look.corners)) { i -> look.copy(corners = Corners.entries[i]) }
         slider(themeSection, getString(R.string.look_transparency), getString(R.string.look_transparency_desc),
-            0, LookSettings.SEE_THROUGH_MAX, look.seeThrough, { "$it%" }) { n -> look.copy(seeThrough = n) }
+            0, LookSettings.SEE_THROUGH_MAX, look.seeThrough, { getString(R.string.unit_percent, it) }) { n -> look.copy(seeThrough = n) }
 
         val overlayColors = addSection(getString(R.string.look_section_colors))
         OVERLAY_COLOR_KEYS.forEach { key ->
@@ -258,7 +258,7 @@ class AppearanceFragment : Fragment() {
             look.copy(names = it)
         }
         choice(sidebar, getString(R.string.look_icon_size), getString(R.string.look_icon_size_desc),
-            listOf("S", "M", "L"), IconSize.entries.indexOf(look.iconSize)) { i -> look.copy(iconSize = IconSize.entries[i]) }
+            listOf(getString(R.string.size_small_short), getString(R.string.size_medium_short), getString(R.string.size_large_short)), IconSize.entries.indexOf(look.iconSize)) { i -> look.copy(iconSize = IconSize.entries[i]) }
         refreshDependentRows()
 
         val handle = addSection(getString(R.string.look_section_handle))
@@ -269,11 +269,11 @@ class AppearanceFragment : Fragment() {
             listOf(getString(R.string.look_low), getString(R.string.look_medium), getString(R.string.look_high)),
             Sensitivity.entries.indexOf(look.sensitivity)) { i -> look.copy(sensitivity = Sensitivity.entries[i]) }
         slider(handle, getString(R.string.look_grip), getString(R.string.look_grip_desc),
-            LookSettings.GRIP_MIN, LookSettings.GRIP_MAX, look.gripDp, { "$it dp" }) { n -> look.copy(gripDp = n) }
+            LookSettings.GRIP_MIN, LookSettings.GRIP_MAX, look.gripDp, { getString(R.string.unit_dp, it) }) { n -> look.copy(gripDp = n) }
         slider(handle, getString(R.string.look_handle_length), getString(R.string.look_handle_length_desc),
-            LookSettings.LEN_MIN, LookSettings.LEN_MAX, look.handleLenDp, { "$it dp" }) { n -> look.copy(handleLenDp = n) }
+            LookSettings.LEN_MIN, LookSettings.LEN_MAX, look.handleLenDp, { getString(R.string.unit_dp, it) }) { n -> look.copy(handleLenDp = n) }
         slider(handle, getString(R.string.look_handle_thickness), getString(R.string.look_handle_thickness_desc),
-            LookSettings.THICK_MIN, LookSettings.THICK_MAX, look.handleThickDp, { "$it dp" }) { n -> look.copy(handleThickDp = n) }
+            LookSettings.THICK_MIN, LookSettings.THICK_MAX, look.handleThickDp, { getString(R.string.unit_dp, it) }) { n -> look.copy(handleThickDp = n) }
         switch(handle, getString(R.string.look_lock), getString(R.string.look_lock_desc), look.lock) {
             look.copy(lock = it)
         }
@@ -283,7 +283,7 @@ class AppearanceFragment : Fragment() {
 
         val panel = addSection(getString(R.string.look_section_panel))
         choice(panel, getString(R.string.look_backdrop), getString(R.string.look_backdrop_desc),
-            listOf(getString(R.string.look_theme_default), "0%", "35%", "50%", "65%", "80%"),
+            listOf(getString(R.string.look_theme_default)) + listOf(0, 35, 50, 65, 80).map { getString(R.string.unit_percent, it) },
             listOf(-1, 0, 35, 50, 65, 80).indexOf(look.scrimPercent).coerceAtLeast(0)) { i ->
             look.copy(scrimPercent = listOf(-1, 0, 35, 50, 65, 80)[i])
         }

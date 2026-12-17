@@ -115,6 +115,7 @@ class BubbleController(
         it.centreLandscape = prefs.sidebarCentreLand
         it.onRight = prefs.sidebarOnRight
         it.applyLook(look, palette)
+        it.trace = { msg -> log(msg) }
     }
 
     // Lab 8: the bar alone hides itself after a while without a touch (lab
@@ -581,7 +582,13 @@ class BubbleController(
 
     /** Lab 8: opens the bar alone (bar mode); an app or the picker opens from it. */
     private fun expand(): Boolean {
-        if (expanded.isShowing) return true
+        if (expanded.isShowing) {
+            if (!expanded.isHiding || fullScreenHandoff.isFullHandoff) return true
+            // Swiped again while the bar is still closing: finish that close now (the
+            // handle is back) and open from it, instead of ignoring the swipe.
+            expanded.finishHide()
+            if (expanded.isShowing) return true
+        }
         expanded.alignRight = handle.onRight
         expanded.anchorY = handle.centreY()
         expanded.setRow(registry.ordered())

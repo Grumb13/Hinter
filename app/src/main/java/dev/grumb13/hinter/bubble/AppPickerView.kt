@@ -12,7 +12,6 @@ import android.graphics.drawable.RippleDrawable
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -54,6 +53,8 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     private var pickerIconSize = prefs.pickerIconSize
     private var showOnScreen = prefs.pickerShowOnScreen
     private var optionsPopup: PopupWindow? = null
+    // The favorite long-press menu: dismissed with the window, or it outlives it.
+    private var favMenu: PopupMenu? = null
 
     /** Applies look settings without rebuilding the picker or losing its query. */
     fun applyLook(s: LookSettings, p: Palette) {
@@ -348,8 +349,15 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         }
     }
 
-    /** Closes the picker options dropdown if currently showing. */
+    /** Closes the picker options dropdown and the favorite menu if showing (before the window goes). */
     fun dismissMenu() {
+        favMenu?.let { m ->
+            favMenu = null
+            try {
+                m.dismiss()
+            } catch (_: Exception) {
+            }
+        }
         val p = optionsPopup ?: return
         optionsPopup = null
         try {
@@ -418,7 +426,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             labels.forEachIndexed { idx, text ->
                 val btn = TextView(c).apply {
                     this.text = text
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+                    setCappedSpSize(12f)
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
                     isClickable = true
@@ -456,7 +464,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         val iconSizes = IconSize.entries
         makeSegmentRow(
             R.string.picker_menu_icon_size,
-            listOf("S", "M", "L"),
+            listOf(c.getString(R.string.size_small_short), c.getString(R.string.size_medium_short), c.getString(R.string.size_large_short)),
             iconSizes.indexOf(pickerIconSize).coerceAtLeast(0)
         ) { idx ->
             val chosen = iconSizes[idx]
@@ -492,7 +500,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             setTextColor(palette.cardText)
         }
         val togglePill = TextView(c).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
+            setCappedSpSize(11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(c.dp(10), c.dp(4), c.dp(10), c.dp(4))
@@ -555,7 +563,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         if (item != null) {
             currentIcon.setImageDrawable(item.image)
             currentTitle.text = item.appName
-            currentCard.contentDescription = "${context.getString(R.string.picker_on_screen_now)}: ${item.appName}, ${context.getString(R.string.picker_quick_add)}"
+            currentCard.contentDescription = context.getString(R.string.picker_on_screen_now_desc, item.appName)
         }
         updateCurrentCardVisibility()
     }
@@ -660,13 +668,15 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     private fun showFavoriteMenu(anchor: View, item: AppItem) {
         val isFavorite = item.packageName in prefs.favoritePackages
         try {
-            PopupMenu(context, anchor).apply {
+            favMenu?.dismiss()
+            favMenu = PopupMenu(context, anchor).apply {
                 menu.add(if (isFavorite) R.string.picker_fav_remove else R.string.picker_fav_add)
                 setOnMenuItemClickListener {
                     prefs.toggleFavorite(item.packageName)
                     rebuild()
                     true
                 }
+                setOnDismissListener { if (favMenu === it) favMenu = null }
                 show()
             }
         } catch (_: Exception) {

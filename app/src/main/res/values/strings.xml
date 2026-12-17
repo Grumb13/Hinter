@@ -37,6 +37,12 @@
     <string name="main_display_title">Display</string>
     <string name="main_hide_system_bar">Hide system bar in apps</string>
     <string name="main_hide_system_bar_desc">Hides Android\'s bottom taskbar and extra status bar in regular apps. Games keep system decorations for smooth 60 fps. Applies to newly opened apps.</string>
+    <!-- Units and short size labels used in settings and the overlay menus. -->
+    <string name="unit_percent">%1$d%%</string>
+    <string name="unit_dp">%1$d dp</string>
+    <string name="size_small_short">S</string>
+    <string name="size_medium_short">M</string>
+    <string name="size_large_short">L</string>
     <string name="main_troubleshoot_title">Troubleshooting</string>
     <string name="main_log_tap_positions">Log tap positions</string>
     <string name="main_log_tap_positions_desc">Writes where you tap inside the bubble to the Logs, to find taps that do not reach the app. Exported logs then show those positions, which can give away a PIN or typed text. Turns itself off when the bubble stops.</string>
@@ -108,6 +114,7 @@
     <string name="picker_search">Search apps</string>
     <string name="picker_clear_search">Clear search</string>
     <string name="picker_on_screen_now">On screen now</string>
+    <string name="picker_on_screen_now_desc">On screen now: %1$s. Add it to the bubble</string>
     <string name="picker_quick_add">Add</string>
     <string name="picker_favorites">Favorites</string>
     <string name="picker_fav_hint">Long-press an app to add it here.</string>

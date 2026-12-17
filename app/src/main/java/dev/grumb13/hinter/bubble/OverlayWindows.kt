@@ -7,6 +7,7 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.view.Gravity
+import android.util.Log
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -96,11 +97,16 @@ internal object OverlayWindows {
         }
     }
 
-    fun remove(wm: WindowManager, view: View) {
+    /** Removes [view]'s window; returns why that failed, or null (also when it was not added). */
+    fun remove(wm: WindowManager, view: View): String? {
         val wasAdded = synchronized(added) { added.remove(view) }
-        try {
+        return try {
             if (wasAdded || view.isAttachedToWindow) wm.removeView(view)
-        } catch (_: Exception) {
+            null
+        } catch (e: Exception) {
+            val why = "${e.javaClass.simpleName}: ${e.message}"
+            Log.w("OverlayWindows", "removing a window failed: $why")
+            why
         }
     }
 }

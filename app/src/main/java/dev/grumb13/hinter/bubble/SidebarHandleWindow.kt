@@ -109,16 +109,30 @@ class SidebarHandleWindow(
         view.invalidate()
         if (isShowing) {
             place()
-            try {
-                wm.updateViewLayout(view, params)
-            } catch (_: Exception) {
-            }
+            updateLayout()
             wake()
+        }
+    }
+
+    /** Diagnosis lines for the log (set by the controller). */
+    var trace: ((String) -> Unit)? = null
+    private var updateFailLogged = false
+
+    /** Applies [params] to the live window; a failure is logged once per showing (drags call this a lot). */
+    private fun updateLayout() {
+        try {
+            wm.updateViewLayout(view, params)
+        } catch (e: Exception) {
+            if (!updateFailLogged) {
+                updateFailLogged = true
+                trace?.invoke("sidebar handle not updated: ${e.javaClass.simpleName}: ${e.message}")
+            }
         }
     }
 
     fun show(): Boolean {
         if (isShowing) return true
+        updateFailLogged = false
         place()
         view.animate().cancel()
         view.alpha = 1f
@@ -141,10 +155,7 @@ class SidebarHandleWindow(
     fun reclamp() {
         place()
         if (!isShowing) return
-        try {
-            wm.updateViewLayout(view, params)
-        } catch (_: Exception) {
-        }
+        updateLayout()
     }
 
     /** The visible tab in screen pixels (the expanded window opens from and closes into it). */
@@ -281,10 +292,7 @@ class SidebarHandleWindow(
                         val screen = dragScreen ?: OverlayWindows.screenSize(wm).also { dragScreen = it }
                         val insets = dragInsets ?: OverlayWindows.systemInsets(wm, ctx).also { dragInsets = it }
                         params.y = clampY(startY + dy.toInt(), screen.y, insets)
-                        try {
-                            wm.updateViewLayout(view, params)
-                        } catch (_: Exception) {
-                        }
+                        updateLayout()
                     }
                 }
 

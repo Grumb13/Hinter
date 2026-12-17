@@ -143,14 +143,16 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
     }
 
     /**
-     * Lab 2: the picture shown right now at the panel's own size (a still for
-     * the switch slide). Main thread only; null before the first frame.
+     * Lab 2: the picture shown right now at half the panel's size (a still for the
+     * switch transition, which scales it back up). Half size quarters the GPU
+     * read-back on the main thread at the start of every switch. Main thread only;
+     * null before the first frame.
      */
     fun snapshot(): Bitmap? {
         val tv = texture ?: return null
         if (!sawFrame || !tv.isAvailable || tv.width <= 0 || tv.height <= 0) return null
         return try {
-            tv.bitmap
+            tv.getBitmap(maxOf(1, tv.width / 2), maxOf(1, tv.height / 2))
         } catch (_: Exception) {
             null
         } catch (_: OutOfMemoryError) {

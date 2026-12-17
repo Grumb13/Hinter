@@ -120,6 +120,8 @@ class ExpandedWindow(
 
     // True from hide() until the window is removed.
     private var hiding = false
+    // The running hide()'s finish (removal + its onLand/onRemoved), for finishHide().
+    private var pendingFinish: (() -> Unit)? = null
     private var hideTimeout: Runnable? = null
     val isHiding: Boolean get() = hiding
 
@@ -657,12 +659,13 @@ class ExpandedWindow(
         fun finish() {
             if (removed) return
             removed = true
+            pendingFinish = null
             hideTimeout?.let { root.removeCallbacks(it) }
             hideTimeout = null
             stopTransitions()
             hiding = false
             land()
-            OverlayWindows.remove(wm, root)
+            OverlayWindows.remove(wm, root)?.let { trace?.invoke("panel window not removed: $it") }
             panel.clear()
             setCoverPicture(null)
             onRemoved()
@@ -698,9 +701,23 @@ class ExpandedWindow(
             root.animate().alpha(0f).setDuration(look.anim.durationMillis(if (inBar) 200L else 140L))
                 .setStartDelay(look.anim.delayMillis(0L)).withEndAction { finish() }.start()
         }
+        pendingFinish = { finish() }
         val timeout = Runnable { finish() }
         hideTimeout = timeout
         root.postDelayed(timeout, HIDE_MAX_MS)
+    }
+
+    /**
+     * Ends a [hide] in progress at once, as if its animation had just finished:
+     * the window goes and that hide's onLand/onRemoved run now. Used when the user
+     * opens the bar again while it is still closing (a re-swipe was ignored).
+     */
+    fun finishHide() {
+        val f = pendingFinish ?: return
+        root.animate().cancel()
+        liquidBridge.clear()
+        content.alpha = 1f
+        f()
     }
 
     /**
@@ -1248,8 +1265,13 @@ class ExpandedWindow(
         setCoverPicture(null)
     }
 
-    /** Removes the window immediately (service teardown; Lab: the end of a zoom to full screen). */
+    /**
+     * Removes the window immediately (service teardown; Lab: the end of a zoom to full
+     * screen). A [hide] still in progress is dropped: its onLand/onRemoved do NOT run,
+     * so a caller that needs their work (e.g. showing the handle) does it itself.
+     */
     fun hideNow() {
+        pendingFinish = null
         root.animate().cancel()
         showPost?.let { root.removeCallbacks(it) }
         showPost = null
@@ -1268,7 +1290,7 @@ class ExpandedWindow(
         tipAnim = null
         tipTargetY = Float.NaN
         drop.hideNow()
-        OverlayWindows.remove(wm, root)
+        OverlayWindows.remove(wm, root)?.let { trace?.invoke("panel window not removed: $it") }
         // Recycle cover bitmap AFTER detach so setCoverPicture(null) recycles immediately
         // instead of queuing a runnable onto a view that is about to detach.
         setCoverPicture(null)
@@ -1616,12 +1638,23 @@ class ExpandedWindow(
         val f = if (on) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (f == params.flags) return
-        params.flags = f
-        if (isShowing) {
-            try {
-                wm.updateViewLayout(root, params)
-            } catch (_: Exception) {
-            }
+        applyFlags(f, if (on) "focusable" else "not focusable")
+    }
+
+    /**
+     * Sets the window's [flags]. When the live update fails the old flags are kept,
+     * so the next call tries again instead of returning early on flags that never
+     * reached the window, and the failure goes to the log.
+     */
+    private fun applyFlags(flags: Int, what: String) {
+        val old = params.flags
+        params.flags = flags
+        if (!isShowing) return
+        try {
+            wm.updateViewLayout(root, params)
+        } catch (e: Exception) {
+            params.flags = old
+            trace?.invoke("panel window not made $what: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -1697,13 +1730,7 @@ class ExpandedWindow(
         val f = if (on) params.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
         if (f == params.flags) return
-        params.flags = f
-        if (isShowing) {
-            try {
-                wm.updateViewLayout(root, params)
-            } catch (_: Exception) {
-            }
-        }
+        applyFlags(f, if (on) "a keyboard target" else "keyboard-neutral")
     }
 
     /** Updates the live app panel size and relayouts immediately when an app is shown. */
@@ -1843,7 +1870,8 @@ class ExpandedWindow(
         } else {
             manageBar.visibility = View.GONE
         }
-        setOwnTextInput(true)
+        // Only a picker with its search field takes the keyboard; "bubble full" has none.
+        setOwnTextInput(!full)
         if (row.alpha < 1f) fadeBar(1f, 150)
         if (full) picker.showFull() else picker.showLoading()
         layoutAll()
@@ -2033,8 +2061,9 @@ class ExpandedWindow(
         val h = picker.height
         if (w <= 0 || h <= 0) return null
         return try {
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
-                picker.draw(Canvas(bmp))
+            // Half size like the app still: the transition scales it to the card.
+            Bitmap.createBitmap(maxOf(1, w / 2), maxOf(1, h / 2), Bitmap.Config.ARGB_8888).also { bmp ->
+                picker.draw(Canvas(bmp).apply { scale(0.5f, 0.5f) })
             }
         } catch (_: Throwable) {
             null
@@ -2375,9 +2404,11 @@ class ExpandedWindow(
         }
         val labelView = TextView(ctx).apply {
             setText(shortLabelRes)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10f)
+            // Follows the font-size setting up to 1.3x; the dock's columns are fixed.
+            setCappedSpSize(10f)
             gravity = Gravity.CENTER
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
             setTextColor(if (kind == TILE_STALLED) palette.stalled else withAlpha(palette.text, 0xD8))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -2547,7 +2578,8 @@ class ExpandedWindow(
         val freePillStart = if (alignRight) leftLimit + side else leftLimit + sideBarW + panelGap
         val freePillEnd = if (alignRight) rightLimit - sideBarW - panelGap else rightLimit - side
         val maxPillWidth = maxOf(1, freePillEnd - freePillStart)
-        // Adapt dock column widths cleanly on narrow phones (< 399 dp) so all actions fit without clipping Close.
+        // Narrow phones (< 399 dp): the wider columns give up their extra width first; below
+        // 48 dp per column the dock scrolls rather than shrinking its touch targets.
         val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, sizeBtn, awakeSwitch, screenshotBtn, closeBtn)
             .filter { it.visibility == View.VISIBLE }
         val dividerSpace = ctx.dp(9) * dockDividers.size
@@ -2561,14 +2593,16 @@ class ExpandedWindow(
         }
         val availForCols = (maxPillWidth - hPad - dividerSpace).coerceAtLeast(1)
         val scaleCol = if (naturalColsW > availForCols) availForCols.toFloat() / naturalColsW else 1f
-        val minColW = ctx.dp(38)
+        // Columns never go below the 48 dp touch-target size: when they still do not
+        // fit, the dock (a HorizontalScrollView with fading edges) scrolls instead.
+        val minColW = ctx.dp(48)
         visibleCols.forEach { col ->
             val baseW = when (col) {
                 awakeSwitch -> ctx.dp(50)
                 closeBtn -> dockCloseColW
                 else -> dockColW
             }
-            val targetW = if (scaleCol < 1f) maxOf(minColW, (baseW * scaleCol).toInt()) else baseW
+            val targetW = if (scaleCol < 1f) maxOf(minOf(baseW, minColW), (baseW * scaleCol).toInt()) else baseW
             (col.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                 if (lp.width != targetW) {
                     lp.width = targetW

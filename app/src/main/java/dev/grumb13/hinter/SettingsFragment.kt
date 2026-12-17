@@ -29,7 +29,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 else getString(R.string.main_sidebar_hide_never)
         }
         view.findViewById<Slider>(R.id.sidebarHeightSlider).apply {
-            setLabelFormatter { "${it.roundToInt()} %" }
+            setLabelFormatter { getString(R.string.unit_percent, it.roundToInt()) }
             addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
                 override fun onStartTrackingTouch(slider: Slider) {}
                 override fun onStopTrackingTouch(slider: Slider) = sidebarChanged(say = true)

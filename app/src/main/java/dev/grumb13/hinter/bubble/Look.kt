@@ -285,7 +285,9 @@ data class Palette(
         val LIGHT = Palette(
             bar = 0xFFF3F4F6.toInt(), text = 0xFF2B2D32.toInt(), tile = 0xFFE2E4E8.toInt(), dock = 0xFFEBEDF0.toInt(),
             accent = 0xFF1F2125.toInt(), ink = 0xFFFFFFFF.toInt(),
-            live = 0xFF1E9E5A.toInt(), capped = 0xFFC08A00.toInt(), asleep = 0xFF9AA0A8.toInt(), stalled = 0xFFD4433B.toInt(),
+            // capped/asleep: at least 3:1 against bar, tile and dock (WCAG 1.4.11), so the
+            // ring states stay apart on the light fills (were 2.4-2.8:1).
+            live = 0xFF1E9E5A.toInt(), capped = 0xFF9A6E00.toInt(), asleep = 0xFF737A84.toInt(), stalled = 0xFFD4433B.toInt(),
             close = 0xFFC0413B.toInt(),
             card = 0xFFFFFFFF.toInt(), cardText = 0xFF16171B.toInt(), cardMuted = 0xFF5F626B.toInt(),
             line = 0x1A000000, track = 0xFFD5D8DD.toInt(), ripple = 0x1F000000,

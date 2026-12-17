@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -141,6 +142,28 @@ class MainActivity : AppCompatActivity() {
             (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG) as? GlassNavigationDialogFragment)
                 ?.setSelectedMenuItem(requested.menuId)
         }
+    }
+
+    /**
+     * Hardware keyboards (tablets): Ctrl+1/2/3 open Status, Appearance and Settings.
+     * The glass dock is a non-focusable window, so Tab and the arrow keys cannot reach it.
+     */
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        val destination = when (keyCode) {
+            KeyEvent.KEYCODE_1 -> MainDestination.STATUS
+            KeyEvent.KEYCODE_2 -> MainDestination.APPEARANCE
+            KeyEvent.KEYCODE_3 -> MainDestination.SETTINGS
+            else -> null
+        } ?: return super.onKeyShortcut(keyCode, event)
+        if (supportFragmentManager.isStateSaved) {
+            pendingDestination = destination
+        } else {
+            selectedDestination = destination
+            showDestination(destination)
+        }
+        (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG) as? GlassNavigationDialogFragment)
+            ?.setSelectedMenuItem(destination.menuId)
+        return true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
