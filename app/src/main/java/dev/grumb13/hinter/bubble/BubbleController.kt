@@ -730,6 +730,7 @@ class BubbleController(
         expanded.showApp(s, prefs.appPanelSize(key))
         expanded.setRestartVisible(displayMonitor.isStalled(key))
         if (checkAlive) verifyAlive(s)
+        checkBottomBar(key)
     }
 
     private fun openPicker() {
@@ -1807,17 +1808,71 @@ class BubbleController(
     }
 
     /** Returns true when [pkg] is a regular non-game app and the user opted to hide its system taskbar. */
-    private fun shouldHideSystemDecors(pkg: String): Boolean {
-        if (!prefs.hideNonGameSystemBar) return false
-        return try {
-            val info = ctx.packageManager.getApplicationInfo(pkg, 0)
-            @Suppress("DEPRECATION")
-            val isGame = info.category == ApplicationInfo.CATEGORY_GAME ||
-                (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-            !isGame
-        } catch (_: Exception) {
-            false
-        }
+    private fun shouldHideSystemDecors(pkg: String): Boolean =
+        prefs.hideNonGameSystemBar && isGameApp(pkg) == false
+
+    /** Whether [pkg]'s manifest calls it a game; null when Android does not know the package. */
+    private fun isGameApp(pkg: String): Boolean? = try {
+        val info = ctx.packageManager.getApplicationInfo(pkg, 0)
+        @Suppress("DEPRECATION")
+        info.category == ApplicationInfo.CATEGORY_GAME || (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Display id -> uptime of its last bottom-bar check (main thread only). */
+    private val bottomBarCheckedAt = HashMap<Int, Long>()
+    /** Displays whose hidden bar was already logged once (main thread only). */
+    private val bottomBarHiddenLogged = HashSet<Int>()
+
+    /**
+     * 1.6.3 diagnosis: a game keeps Android's Taskbar on its display and normally hides
+     * it by going full-screen, yet on 17/12 it stayed over Souls. When a game's panel
+     * opens, read the bar's state once [BOTTOM_BAR_CHECK_DELAY_MS] later: logged once per
+     * display while hidden, and every time it shows (with who keeps it on and the tasks
+     * there). At most one check per display per [BOTTOM_BAR_CHECK_EVERY_MS], on [shellIo].
+     */
+    private fun checkBottomBar(key: String) {
+        if (isGameApp(key) != true) return
+        main.postDelayed({
+            if (shownKey != key || !expanded.isShowing) return@postDelayed
+            val id = core?.virtualDisplayIds?.get(key) ?: return@postDelayed
+            val now = SystemClock.uptimeMillis()
+            val last = bottomBarCheckedAt[id]
+            if (last != null && now - last < BOTTOM_BAR_CHECK_EVERY_MS) return@postDelayed
+            bottomBarCheckedAt[id] = now
+            runShell {
+                // A diagnosis must never take the app down: any failure becomes a log line.
+                val win: String?
+                val state: TaskbarDiag.State?
+                val tasks: String?
+                try {
+                    win = shellOrNull("/system/bin/dumpsys window displays")
+                    state = win?.let { TaskbarDiag.section(it, id) }?.let { TaskbarDiag.parse(it) }
+                    tasks = if (state?.shown == true) {
+                        shellOrNull("/system/bin/dumpsys activity activities")
+                            ?.let { TaskbarDiag.tasks(it, id).ifEmpty { listOf("none") }.joinToString() }
+                            ?: "activities unavailable"
+                    } else null
+                } catch (t: Throwable) {
+                    main.post { log("bottom bar on display $id ($key): check failed - ${t.javaClass.simpleName}: ${t.message}") }
+                    return@runShell
+                }
+                main.post {
+                    val line = when {
+                        win == null -> "bottom bar on display $id ($key): dumpsys window unavailable"
+                        state == null -> "bottom bar on display $id ($key): display not in dumpsys window"
+                        state.shown == true ->
+                            "bottom bar SHOWN on display $id ($key): ${TaskbarDiag.describe(state)}; tasks there: $tasks"
+                        bottomBarHiddenLogged.add(id) ->
+                            "bottom bar on display $id ($key): hidden - ${TaskbarDiag.describe(state)} " +
+                                "(later checks log only when it shows)"
+                        else -> null
+                    }
+                    if (line != null) log(line)
+                }
+            }
+        }, BOTTOM_BAR_CHECK_DELAY_MS)
     }
 
     /** Queues [block] on [io]; false when it could not be queued (service stopping). */
@@ -1875,5 +1930,9 @@ class BubbleController(
         const val RING_IDLE_TICK_MS = 10_000L
         /** v1.5.7: settle delay after park() before applying Game Mode 30 fps cap. */
         const val HIDDEN_FPS_CAP_DELAY_MS = 450L
+        /** 1.6.3: the Taskbar check runs this long after a game's panel opens (the bar settles). */
+        const val BOTTOM_BAR_CHECK_DELAY_MS = 1500L
+        /** 1.6.3: at most one Taskbar check per display this often. */
+        const val BOTTOM_BAR_CHECK_EVERY_MS = 60_000L
     }
 }
