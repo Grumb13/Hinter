@@ -102,6 +102,14 @@ object TaskbarDiag {
         return State(sourceVisible, navState, control, focus, top, behavior, keyboard, forced)
     }
 
+    /**
+     * 1.6.5 (78): the bar shows only for a moment (a swipe, or Android's power-key
+     * gesture), so hiding it hands control back to the app.
+     */
+    fun isTransient(s: State): Boolean = s.shown == true && s.control == TRANSIENT_TARGET
+
+    private const val TRANSIENT_TARGET = "ShowingTransientControlTarget"
+
     fun describe(s: State): String = buildString {
         append("nav ").append(s.navState ?: "?")
         append(" (source visible=").append(s.sourceVisible?.toString() ?: "?").append(")")

@@ -38,6 +38,7 @@ internal class DisplayMonitor(
     private val onDisplayRemovedForAwake: (Int) -> Unit,
     private val onPhoneScreenOff: (what: String, displayStates: String) -> Unit,
     private val onThermalChanged: () -> Unit,
+    private val onScreenCameOn: () -> Unit,
     private val onResumeRings: () -> Unit,
     private val onRefreshRings: () -> Unit,
     private val onEnsureHandle: (why: String) -> Unit,
@@ -165,6 +166,8 @@ internal class DisplayMonitor(
     private fun phoneScreenOn(what: String) {
         main.removeCallbacks(mainOnCheck)
         phoneOff = false
+        // 1.6.5 (78): also while locked - Android's power-key bar comes with the screen.
+        onScreenCameOn()
         val locked = isLocked()
         if (locked && !anyAwake()) {
             log("$what${bubbleDisplayStates()} - locked: the bubble displays wake after the unlock")

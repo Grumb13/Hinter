@@ -109,6 +109,17 @@ class TaskbarDiagTest {
     }
 
     @Test
+    fun isTransient_onlyForAShownBarUnderTheTransientTarget() {
+        fun st(visible: Boolean?, control: String?) =
+            TaskbarDiag.State(visible, null, control, null, null, null, null, emptyList())
+        // Marco's phone 17/12 20:10:01 and the emulator after power off+on.
+        assertTrue(TaskbarDiag.isTransient(st(true, "ShowingTransientControlTarget")))
+        assertFalse(TaskbarDiag.isTransient(st(false, "ShowingTransientControlTarget")))
+        assertFalse(TaskbarDiag.isTransient(st(true, "com.habby.souls/com.unity3d.player.UnityPlayerActivity")))
+        assertFalse(TaskbarDiag.isTransient(st(null, null)))
+    }
+
+    @Test
     fun shortName_handlesWindowsAndTargets() {
         assertEquals("Taskbar", TaskbarDiag.shortName("Window{ae66e38 u0 Taskbar}"))
         assertEquals("com.habby.souls/com.unity3d.player.UnityPlayerActivity",

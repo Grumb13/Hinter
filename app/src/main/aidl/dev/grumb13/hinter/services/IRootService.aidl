@@ -72,4 +72,10 @@ interface IRootService {
     // screen instead of closing. Returns what the previous such cleanup did
     // ("" when none ran since the last registration).
     String registerClient(IBinder token);
+
+    // 1.6.5 (78): hides the bars Android shows for a moment on a display
+    // (IWindowManager.hideTransientBars; needs STATUS_BAR, which the shell has).
+    // Android's power-key "panic" gesture shows them on EVERY display, and only
+    // the main screen hides them again. Does nothing when none show. "ok" or "Error: ...".
+    String hideTransientBars(int displayId);
 }

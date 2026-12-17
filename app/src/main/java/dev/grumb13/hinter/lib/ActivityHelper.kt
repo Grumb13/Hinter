@@ -332,6 +332,16 @@ class ActivityHelper {
                 .getMethod("asInterface", IBinder::class.java)
                 .invoke(null, serviceBinder("window"))!!
 
+        /**
+         * 1.6.5 (78): hides bars Android shows transiently on [displayId], as SystemUI's
+         * auto-hide does on the main screen (WindowManagerService.hideTransientBars,
+         * needs STATUS_BAR). A no-op when none show (InsetsPolicy.hideTransient).
+         */
+        fun hideTransientBars(displayId: Int) {
+            val wm = windowManager()
+            wm.javaClass.getMethod("hideTransientBars", Int::class.javaPrimitiveType).invoke(wm, displayId)
+        }
+
         /** Running tasks of [pkg] on every display. */
         @Suppress("DEPRECATION")
         private fun tasksOf(context: Context, pkg: String): List<ActivityManager.RunningTaskInfo> {

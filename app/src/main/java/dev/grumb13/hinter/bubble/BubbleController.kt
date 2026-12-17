@@ -229,6 +229,7 @@ class BubbleController(
             if (prefs.screenOffFps < prefs.hiddenFps && registry.ordered().any { prefs.isAwake(it.pkg) }) reapplyFpsLimits()
         },
         onThermalChanged = { onThermalChanged() },
+        onScreenCameOn = { onScreenCameOnForBars() },
         onResumeRings = ::resumeRings,
         onRefreshRings = { refreshRings() },
         onEnsureHandle = ::ensureHandle,
@@ -736,6 +737,7 @@ class BubbleController(
         // 1.6.5: full speed when shown, unless "When the phone is hot" applies.
         cancelPendingFpsCap(key)
         applyFpsLimit(key, shown = true)
+        hidePowerKeyBar(key)
         main.removeCallbacks(barHide)
         expanded.setAwake(prefs.isAwake(key))
         expanded.showApp(s, prefs.appPanelSize(key))
@@ -1878,6 +1880,48 @@ class BubbleController(
     /** Displays whose hidden bar was already logged once (main thread only). */
     private val bottomBarHiddenLogged = HashSet<Int>()
 
+    /** 1.6.5 (78): bubble displays that may show Android's power-key bar (main thread). */
+    private val powerKeyBarDisplays = HashSet<Int>()
+
+    /** 1.6.5 (78): the phone screen came on - every bubble display may now show the power-key bar. */
+    private fun onScreenCameOnForBars() {
+        if (isShutDown || !running) return
+        core?.virtualDisplayIds?.values?.let { powerKeyBarDisplays.addAll(it) }
+    }
+
+    /**
+     * 1.6.5 (78): Android's power-key "panic" gesture. Power off and on within a few
+     * seconds while an app hides the navigation bar shows the bar on EVERY display
+     * (WindowManagerService.java:3675, DisplayPolicy.java:3100-3123 and :2889-2907),
+     * and only the main screen hides it again: on a bubble display Android's taskbar
+     * stayed over the game (Marco 17/12, without the moon). The first time the panel
+     * shows an app after the screen came on, the bar is hidden at once and again a
+     * moment later (it can come with the app's next layout). Hiding does nothing when
+     * no bar shows (InsetsPolicy.java:294-297).
+     */
+    private fun hidePowerKeyBar(key: String) {
+        val id = core?.virtualDisplayIds?.get(key) ?: return
+        if (!powerKeyBarDisplays.remove(id)) return
+        POWER_KEY_BAR_HIDE_MS.forEachIndexed { i, delay ->
+            main.postDelayed({
+                if (isShutDown || core?.virtualDisplayIds?.get(key) != id) return@postDelayed
+                hideTransientBarsOn(id, key, if (i == 0) "power key: the screen came on" else null)
+            }, delay)
+        }
+    }
+
+    /** Hides transient bars on display [id] on [shellIo]; logs when [why] is set or it failed. */
+    private fun hideTransientBarsOn(id: Int, key: String, why: String?) {
+        runShell {
+            val r = try {
+                ExtendService.svc?.hideTransientBars(id) ?: "no connection to Shizuku"
+            } catch (e: Exception) {
+                "Error: ${e.javaClass.simpleName}: ${e.message}"
+            }
+            if (why != null || r != "ok") main.post { log("bottom bar on display $id ($key): hide Android's temporary bar (${why ?: "again"}): $r") }
+        }
+    }
+
     /**
      * 1.6.3 diagnosis: a game keeps Android's Taskbar on its display and normally hides
      * it by going full-screen, yet on 17/12 it stayed over Souls. When a game's panel
@@ -1923,6 +1967,11 @@ class BubbleController(
                         else -> null
                     }
                     if (line != null) log(line)
+                    // 1.6.5 (78): a bar Android showed for a moment (power key, a swipe) that
+                    // stays: on a bubble display nothing else hides it again.
+                    if (state != null && TaskbarDiag.isTransient(state) && shownKey == key) {
+                        hideTransientBarsOn(id, key, "it still showed")
+                    }
                 }
             }
         }, BOTTOM_BAR_CHECK_DELAY_MS)
@@ -1987,5 +2036,8 @@ class BubbleController(
         const val BOTTOM_BAR_CHECK_DELAY_MS = 1500L
         /** 1.6.3: at most one Taskbar check per display this often. */
         const val BOTTOM_BAR_CHECK_EVERY_MS = 60_000L
+
+        /** 1.6.5 (78): after the panel shows an app, when the power-key bar is hidden. */
+        val POWER_KEY_BAR_HIDE_MS = longArrayOf(250L, 2000L)
     }
 }

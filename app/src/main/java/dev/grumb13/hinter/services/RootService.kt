@@ -262,6 +262,14 @@ class RootService() : IRootService.Stub() {
         }
     }
 
+    override fun hideTransientBars(displayId: Int): String = try {
+        ActivityHelper.hideTransientBars(displayId)
+        "ok"
+    } catch (e: Exception) {
+        val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+        "Error: ${cause.javaClass.simpleName}: ${cause.message}"
+    }
+
     override fun grantPermissions(perms: List<String>): String {
         val ctx = requireCtx()
         return PackageManagerHelper.grantPermissions(
