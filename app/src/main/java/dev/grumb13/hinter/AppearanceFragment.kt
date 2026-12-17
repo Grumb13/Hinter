@@ -88,6 +88,9 @@ class AppearanceFragment : Fragment() {
         val toolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
+            // Baseline alignment pushed the Reset button a few px below the title, past
+            // the row's padded edge, which clips children: its outline lost its bottom.
+            isBaselineAligned = false
             setPadding(dp(22), dp(24), dp(18), dp(16))
             minimumHeight = dp(64)
         }

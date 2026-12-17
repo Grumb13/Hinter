@@ -377,6 +377,28 @@ class BottomNavigationLayoutTest {
         return out
     }
 
+    @Test
+    fun appearanceResetButtonIsDrawnWhole() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                navigationInDock(activity).menu.performIdentifierAction(R.id.nav_appearance, 0)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val root = activity.supportFragmentManager.findFragmentByTag("tab_appearance")!!.requireView()
+                val matches = ArrayList<View>()
+                root.findViewsWithText(matches, activity.getString(R.string.look_reset), View.FIND_VIEWS_WITH_TEXT)
+                val reset = matches.filterIsInstance<android.widget.Button>().single()
+                val visible = android.graphics.Rect()
+                assertTrue("Reset button is on screen", reset.getGlobalVisibleRect(visible))
+                // getGlobalVisibleRect honours every parent's clip, padding included.
+                assertEquals("Reset button height not clipped", reset.height, visible.height())
+                assertEquals("Reset button width not clipped", reset.width, visible.width())
+            }
+        }
+    }
+
     private fun headingIn(activity: MainActivity, fragmentTag: String, text: String): TextView {
         val root = activity.supportFragmentManager.findFragmentByTag(fragmentTag)!!.requireView()
         val matches = ArrayList<View>()
