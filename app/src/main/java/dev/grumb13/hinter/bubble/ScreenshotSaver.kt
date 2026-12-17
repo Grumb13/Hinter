@@ -10,6 +10,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Saves a screenshot of a bubble app as a PNG in Pictures/Screenshots, next to
@@ -48,11 +49,15 @@ object ScreenshotSaver {
         }
     }
 
-    /** "Bubble_<app>_<yyyyMMdd_HHmmss>.png"; the app name keeps only letters, digits, '-' and '_'. */
-    fun fileName(label: String, time: Date): String {
+    /**
+     * "Hinter_<app>_<yyyyMMdd_HHmmss>.png" in [zone] (the phone's own by default); the
+     * app name keeps only letters, digits, '-' and '_'. Screenshots saved before 1.6.2
+     * are named "Bubble_…".
+     */
+    fun fileName(label: String, time: Date, zone: TimeZone = TimeZone.getDefault()): String {
         val app = label.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
             .joinToString("").replace(Regex("_+"), "_").trim('_').take(40).ifEmpty { "app" }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(time)
-        return "Bubble_${app}_$stamp.png"
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).apply { timeZone = zone }.format(time)
+        return "Hinter_${app}_$stamp.png"
     }
 }

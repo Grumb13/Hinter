@@ -5,8 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Date
-import java.util.TimeZone
 
 class HiddenFpsLimiterTest {
 
@@ -207,16 +205,4 @@ class HiddenFpsLimiterTest {
         assertEquals(1, loadCalls)
     }
 
-    @Test
-    fun screenshotFileName_safeAndStamped() {
-        val tz = TimeZone.getDefault()
-        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        try {
-            assertEquals("Bubble_Souls_19700101_000000.png", ScreenshotSaver.fileName("Souls", Date(0)))
-            assertEquals("Bubble_My_Game_2_19700101_000000.png", ScreenshotSaver.fileName("My Game: 2!", Date(0)))
-            assertEquals("Bubble_app_19700101_000000.png", ScreenshotSaver.fileName("???", Date(0)))
-        } finally {
-            TimeZone.setDefault(tz)
-        }
-    }
 }

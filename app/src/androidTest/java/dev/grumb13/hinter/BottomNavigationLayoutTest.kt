@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -21,6 +22,9 @@ import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -28,6 +32,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
@@ -67,34 +73,32 @@ class BottomNavigationLayoutTest {
                 val safeBottom = decorPosition[1] + decor.height - bottomInset
                 assertTrue("dock is above system gesture area", navigationBounds.bottom <= safeBottom)
 
-                val menuView = navigation.getChildAt(0) as ViewGroup
-                assertEquals(3, menuView.childCount)
+                // Public API only: item views carry their menu item's id (what withId(R.id.nav_*)
+                // relies on below), and label and icon are found among the item's visible
+                // descendants, so a Material update that renames its internal views does not
+                // break the test.
+                val menu = navigation.menu
+                assertEquals(3, menu.size())
                 val tolerancePx = (8 * activity.resources.displayMetrics.density).toInt()
 
-                repeat(menuView.childCount) { index ->
-                    val item = menuView.getChildAt(index) as ViewGroup
-                    val smallLabel = item.findViewById<TextView>(
-                        com.google.android.material.R.id.navigation_bar_item_small_label_view
-                    )
-                    val largeLabel = item.findViewById<TextView>(
-                        com.google.android.material.R.id.navigation_bar_item_large_label_view
-                    )
-                    val label = listOfNotNull(smallLabel, largeLabel)
-                        .firstOrNull { it.visibility == View.VISIBLE }
-                    assertNotNull("navigation item $index has a visible label", label)
+                repeat(menu.size()) { index ->
+                    val menuItem = menu.getItem(index)
+                    val item = navigation.findViewById<View>(menuItem.itemId)
+                    assertNotNull("navigation item $index has a view", item)
+                    val label = visibleDescendants<TextView>(item!!)
+                        .firstOrNull { it.text.toString() == menuItem.title.toString() }
+                    assertNotNull("navigation item $index shows its label '${menuItem.title}'", label)
                     val labelBounds = Rect()
                     assertTrue("navigation item $index label is visible", label!!.getGlobalVisibleRect(labelBounds))
-                    assertTrue("navigation item $index label has text", label.text.isNotBlank())
                     assertEquals("navigation item $index label is not clipped", label.height, labelBounds.height())
                     assertTrue(labelBounds.top >= navigationBounds.top)
                     assertTrue(labelBounds.bottom <= navigationBounds.bottom)
 
-                    val iconContainer = item.findViewById<View>(
-                        com.google.android.material.R.id.navigation_bar_item_icon_container
-                    )
+                    val icon = visibleDescendants<ImageView>(item).firstOrNull()
+                    assertNotNull("navigation item $index has a visible icon", icon)
                     val iconBounds = Rect()
-                    assertTrue("navigation item $index icon is visible", iconContainer.getGlobalVisibleRect(iconBounds))
-                    assertEquals("navigation item $index icon is not clipped", iconContainer.height, iconBounds.height())
+                    assertTrue("navigation item $index icon is visible", icon!!.getGlobalVisibleRect(iconBounds))
+                    assertEquals("navigation item $index icon is not clipped", icon.height, iconBounds.height())
                     assertTrue(
                         "navigation item $index icon is vertically aligned: center=${iconBounds.centerY()} bar=${navigationBounds.centerY()}",
                         abs(iconBounds.centerY() - navigationBounds.centerY()) <= tolerancePx
@@ -152,14 +156,23 @@ class BottomNavigationLayoutTest {
     fun backPressLeavesActivityInsteadOfBeingConsumedByDock() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            val deadline = System.currentTimeMillis() + 2000
-            while (scenario.state == Lifecycle.State.RESUMED && System.currentTimeMillis() < deadline) {
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                Thread.sleep(50)
-            }
             // Android 12+ sends a root launcher activity to the background instead of
             // finishing it, so the assertion is that it left the foreground at all.
+            // Event-driven (no sleep polling), with a timeout generous enough for slow emulators.
+            val left = CountDownLatch(1)
+            val callback = ActivityLifecycleCallback { activity, stage ->
+                if (activity is MainActivity && stage in setOf(Stage.PAUSED, Stage.STOPPED, Stage.DESTROYED)) {
+                    left.countDown()
+                }
+            }
+            ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(callback)
+            try {
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                assertTrue("Back must leave the activity", left.await(10, TimeUnit.SECONDS))
+            } finally {
+                ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             assertNotEquals("Back must leave the activity", Lifecycle.State.RESUMED, scenario.state)
         }
     }
@@ -210,9 +223,7 @@ class BottomNavigationLayoutTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                val navigation = navigationInDock(activity)
-                val menuItems = navigation.getChildAt(0) as ViewGroup
-                menuItems.getChildAt(2).performClick()
+                navigationInDock(activity).findViewById<View>(R.id.nav_settings).performClick()
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
@@ -300,9 +311,8 @@ class BottomNavigationLayoutTest {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 val navigation = navigationInDock(activity)
-                val menuItems = navigation.getChildAt(0) as ViewGroup
-                listOf(1, 2, 0, 1).forEach { index ->
-                    menuItems.getChildAt(index).performClick()
+                listOf(R.id.nav_appearance, R.id.nav_settings, R.id.nav_status, R.id.nav_appearance).forEach { id ->
+                    navigation.findViewById<View>(id).performClick()
                 }
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -353,6 +363,19 @@ class BottomNavigationLayoutTest {
 
     private fun navigationInDock(activity: MainActivity): BottomNavigationView =
         dockDialog(activity).requireDialog().findViewById(R.id.bottomNavigation)
+
+    /** [root] and its descendants of type [T] that are visible on screen, depth first. */
+    private inline fun <reified T : View> visibleDescendants(root: View): List<T> {
+        val out = ArrayList<T>()
+        val stack = ArrayDeque<View>().apply { addLast(root) }
+        while (stack.isNotEmpty()) {
+            val v = stack.removeFirst()
+            if (v.visibility != View.VISIBLE) continue
+            if (v is T) out += v
+            if (v is ViewGroup) for (i in 0 until v.childCount) stack.addLast(v.getChildAt(i))
+        }
+        return out
+    }
 
     private fun headingIn(activity: MainActivity, fragmentTag: String, text: String): TextView {
         val root = activity.supportFragmentManager.findFragmentByTag(fragmentTag)!!.requireView()
