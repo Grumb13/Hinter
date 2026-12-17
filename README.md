@@ -22,11 +22,11 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 - **Edge Sidebar & Floating Panels** — Swipe inward from your chosen screen edge to open running apps or launch new ones without leaving what you are doing. Hold and drag to reposition the handle.
 - **Liquid Drop & Iris Reveal Animations** — Fluid droplet morphing directly from/into the sidebar icon, with circular iris transitions when switching between open apps.
 - **Anti-Sleep Mode** — Keep individual apps or games alive on their own virtual display even when your phone screen turns off, without keeping your main screen awake.
-- **30 FPS Background Cap (Android 13+, optional)** — When switched on (off by default), caps hidden games to 30 fps via Android Game Mode to save battery, and restores full speed the instant you open them. Works for apps that declare themselves as games.
+- **Performance Settings (Android 13+)** — Frame-rate limits through Android Game Mode, for apps that declare themselves as games: hidden games (60 = no limit by default, or 45 / 30 / 15), games kept running with the screen off (30 by default), and the game you watch when the phone is hot (no limit by default, or 45 / 30). Full speed returns the instant a limit no longer applies.
 - **Clean Non-Game Windows** — Optionally hides Android's secondary-display taskbar and extra status bar in regular apps while preserving full 60+ fps pacing for games.
 - **Instant Full-Screen Handoff** — Move a running app seamlessly between Hinter and your main screen (foreground or background) without losing state.
 - **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
-- **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, stall detection with self-healing display recovery, searchable/exportable logs, and a Quick Settings toggle.
+- **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, stall detection with self-healing display recovery, a hitch watch that logs why the panel paused (on by default, only while the panel is open), searchable/exportable logs, and a Quick Settings toggle.
 - **Zero Telemetry, Zero Network Permission** — 100% local on-device. Hinter does not request `INTERNET` permission.
 - **Private Logs by Default** — Exported logs never contain where you tapped. Tap-position logging is a troubleshooting switch that turns itself off again when the bubble stops.
 
