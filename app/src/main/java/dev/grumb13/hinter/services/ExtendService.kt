@@ -237,7 +237,9 @@ class ExtendService : Service(), BubbleController.Host {
         try {
             val staleReport = svc?.cleanupStaleRootProcesses()
             if (!staleReport.isNullOrBlank()) {
-                logging.i("Cleaned up stale RootService daemon(s) from a previous version: $staleReport", "ExtendService")
+                // An old daemon is either from an earlier versionCode or one this version
+                // left behind when the bubble was turned off (Shizuku does not always end it).
+                logging.i("Cleaned up stale RootService daemon(s) from an earlier start or version: $staleReport", "ExtendService")
             }
         } catch (e: Exception) {
             logging.e(e, "ExtendService")
