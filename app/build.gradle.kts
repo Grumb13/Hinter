@@ -70,6 +70,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // CI snapshots (manual release-workflow runs) mark their versionName so
+            // they cannot be mistaken for the tagged release with the same versionCode.
+            providers.gradleProperty("hinterVersionSuffix").orNull
+                ?.takeIf { it.isNotBlank() }
+                ?.let { versionNameSuffix = it }
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             } else if (signReleaseWithDebug) {
@@ -92,14 +97,16 @@ android {
             aidl.directories.add("aidl")
         }
     }
+
+    // No Google-encrypted dependency block in the APK: it serves only Play, and
+    // F-Droid/IzzyOnDroid and reproducibility checks flag it.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 dependencies {
-    constraints {
-        implementation("com.google.errorprone:error_prone_annotations:2.50.0") {
-            because("Align transitive error_prone_annotations to cached 2.50.0 after removing unused gson")
-        }
-    }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
