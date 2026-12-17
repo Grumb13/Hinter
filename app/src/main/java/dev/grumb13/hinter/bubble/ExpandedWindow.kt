@@ -188,6 +188,8 @@ class ExpandedWindow(
     private val pillGap = ctx.dp(10)
     private val dockColW = ctx.dp(48)
     private val dockCloseColW = ctx.dp(50)
+    /** The bottom bar's standard side padding (each side); see [DockFit]. */
+    private val dockBarPad = ctx.dp(10)
     private val dockDividers = ArrayList<View>()
     // Lab 8: the sidebar.
     private val sideBarW = ctx.dp(60)
@@ -396,7 +398,7 @@ class ExpandedWindow(
     private val manageBar = HorizontalScrollView(ctx).apply {
         background = pillBg
         elevation = ctx.dpF(8f)
-        setPadding(ctx.dp(10), 0, ctx.dp(10), 0)
+        setPadding(dockBarPad, 0, dockBarPad, 0)
         isHorizontalScrollBarEnabled = false
         isHorizontalFadingEdgeEnabled = true
         setFadingEdgeLength(ctx.dp(18))
@@ -2583,7 +2585,10 @@ class ExpandedWindow(
         val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, sizeBtn, awakeSwitch, screenshotBtn, closeBtn)
             .filter { it.visibility == View.VISIBLE }
         val dividerSpace = ctx.dp(9) * dockDividers.size
-        val hPad = manageBar.paddingLeft + manageBar.paddingRight + manageItems.paddingLeft + manageItems.paddingRight
+        // The columns are sized against the STANDARD side padding (as before 1.6.4);
+        // DockFit below may then give that padding up on narrow phones.
+        val itemsPad = manageItems.paddingLeft + manageItems.paddingRight
+        val hPad = 2 * dockBarPad + itemsPad
         val naturalColsW = visibleCols.sumOf { col ->
             when (col) {
                 awakeSwitch -> ctx.dp(50)
@@ -2596,6 +2601,7 @@ class ExpandedWindow(
         // Columns never go below the 48 dp touch-target size: when they still do not
         // fit, the dock (a HorizontalScrollView with fading edges) scrolls instead.
         val minColW = ctx.dp(48)
+        var colsW = 0
         visibleCols.forEach { col ->
             val baseW = when (col) {
                 awakeSwitch -> ctx.dp(50)
@@ -2603,6 +2609,7 @@ class ExpandedWindow(
                 else -> dockColW
             }
             val targetW = if (scaleCol < 1f) maxOf(minOf(baseW, minColW), (baseW * scaleCol).toInt()) else baseW
+            colsW += targetW
             (col.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                 if (lp.width != targetW) {
                     lp.width = targetW
@@ -2610,6 +2617,8 @@ class ExpandedWindow(
                 }
             }
         }
+        val sidePad = DockFit.sidePadding(colsW + dividerSpace + itemsPad, maxPillWidth, dockBarPad, ctx.dp(2))
+        if (manageBar.paddingLeft != sidePad) manageBar.setPadding(sidePad, 0, sidePad, 0)
         manageBar.measure(
             View.MeasureSpec.makeMeasureSpec(maxPillWidth, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(barH, View.MeasureSpec.EXACTLY)
