@@ -2,12 +2,15 @@ package dev.grumb13.hinter.services
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.IBinder
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
 import dev.grumb13.hinter.lib.*
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 
@@ -28,6 +31,19 @@ class RootService() : IRootService.Stub() {
 
     override fun executeCommand(cmd: String?): String? {
         if (cmd.isNullOrBlank()) return ""
+        // Review F5: this process runs as the shell user, so only the app's own
+        // command shapes run (CommandPolicy); anything else is refused and logged.
+        CommandPolicy.refusal(cmd)?.let { why ->
+            Log.w(TAG, "executeCommand refused ($why)")
+            return "Error: $why"
+        }
+        val out = runCommand(cmd)
+        cleanupTracker.noteCommand(CommandPolicy.tokenize(cmd), out)
+        return out
+    }
+
+    /** Runs [cmd] without the CommandPolicy check: for this process's own fixed commands only. */
+    private fun runCommand(cmd: String): String {
         var process: Process? = null
         return try {
             val p = Runtime.getRuntime().exec(cmd)
@@ -329,11 +345,94 @@ class RootService() : IRootService.Stub() {
             val res = ActivityHelper.topAppOnDisplayResult(ctx, displayId)
             if (res.readable) return res.pkg
         }
-        return parseTopAppOnDisplay(executeCommand("dumpsys activity activities"), displayId)
+        return parseTopAppOnDisplay(runCommand("dumpsys activity activities"), displayId)
+    }
+
+    override fun updateVirtualDisplaySurfaceChecked(displayId: Int, surface: Surface): Boolean =
+        DisplayHelper.updateVirtualDisplaySurface(displayId, surface)
+
+    // ---- client watchdog (review F2) -----------------------------------------
+    // This process is a Shizuku daemon: it outlives the app. When the app's
+    // process dies without stopping the bubble (force-stop, crash), its wake
+    // locks, 30 fps caps and virtual displays would stay until the next start.
+
+    private val cleanupTracker = ClientCleanupTracker()
+    private val watchdogLock = Any()
+    private var client: IBinder? = null
+    private var clientDeath: IBinder.DeathRecipient? = null
+    private var pendingCleanup: ScheduledFuture<*>? = null
+    private var lastCleanupReport = ""
+    private val watchdog = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "rootsvc-watchdog").apply { isDaemon = true }
+    }
+
+    override fun registerClient(token: IBinder): String {
+        synchronized(watchdogLock) {
+            pendingCleanup?.cancel(false)
+            pendingCleanup = null
+            val old = client
+            val oldDeath = clientDeath
+            if (old != null && oldDeath != null) {
+                try { old.unlinkToDeath(oldDeath, 0) } catch (_: Exception) {}
+            }
+            val death = IBinder.DeathRecipient { onClientDied(token) }
+            // Throws when the app's process is already gone: the caller logs it.
+            token.linkToDeath(death, 0)
+            client = token
+            clientDeath = death
+            val report = lastCleanupReport
+            lastCleanupReport = ""
+            return report
+        }
+    }
+
+    private fun onClientDied(token: IBinder) {
+        synchronized(watchdogLock) {
+            if (token !== client) return
+            client = null
+            clientDeath = null
+            // A restarted app registers again within the grace period and then
+            // does its own start-up cleanup; only a gone app is cleaned up here.
+            pendingCleanup = try {
+                watchdog.schedule({ cleanupAfterClientDeath() }, CLIENT_GRACE_SEC, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        Log.w(TAG, "the app process died; cleanup in ${CLIENT_GRACE_SEC} s unless it registers again")
+    }
+
+    private fun cleanupAfterClientDeath() {
+        synchronized(watchdogLock) {
+            if (client != null) return
+            pendingCleanup = null
+        }
+        val commands = cleanupTracker.cleanupCommands()
+        val failed = commands.count { c ->
+            val out = runCommand(c)
+            out.startsWith("Error") || out.contains("Exception")
+        }
+        // Plain release (not DESTROY): Android moves the apps to the main screen
+        // instead of closing them.
+        val displays = try {
+            DisplayHelper.destroyAllVirtualDisplays()
+        } catch (e: Throwable) {
+            Log.w(TAG, "watchdog: releasing the displays failed", e)
+            -1
+        }
+        cleanupTracker.clear()
+        val report = "the app stopped without turning the bubble off; ${CLIENT_GRACE_SEC} s later this undid " +
+            "${commands.size} wake lock / fps cap command(s)${if (failed > 0) " ($failed failed)" else ""} " +
+            "and released ${if (displays < 0) "no" else displays} virtual display(s) (their apps moved to the main screen)"
+        Log.w(TAG, "watchdog: $report")
+        synchronized(watchdogLock) { lastCleanupReport = report }
     }
 
     companion object {
+        private const val TAG = "RootService"
         private const val COMMAND_TIMEOUT_SEC = 30L
+        /** How long a dead app gets to come back before the watchdog cleans up after it. */
+        private const val CLIENT_GRACE_SEC = 10L
         private val DISPLAY_REGEX = Regex("Display #(\\d+)")
         private val RESUMED_PKG_REGEX = Regex("u\\d+ ([a-zA-Z0-9._]+)/")
 

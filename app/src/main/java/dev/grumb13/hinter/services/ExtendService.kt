@@ -156,6 +156,7 @@ class ExtendService : Service(), BubbleController.Host {
             try {
                 serviceIo.execute {
                     if (destroyed) return@execute
+                    registerWithWatchdog()
                     releaseOrphanedDisplays()
                     grantOwnPerms()
                     main.post {
@@ -208,6 +209,20 @@ class ExtendService : Service(), BubbleController.Host {
                 controller.onEngineLost()
             }
         }
+    }
+
+    /**
+     * Lets the root process watch this app process: if it dies without stopping
+     * the bubble, the root process undoes wake locks, fps caps and displays after a
+     * grace period (review F2). Logs what such a cleanup did since the last connect.
+     */
+    private fun registerWithWatchdog() {
+        val report = try {
+            svc?.registerClient(CLIENT_TOKEN)
+        } catch (e: Exception) {
+            "registering failed: ${e.javaClass.simpleName}: ${e.message}"
+        }
+        if (!report.isNullOrBlank()) logging.i("RootService watchdog: $report", "ExtendService")
     }
 
     /**
@@ -450,6 +465,9 @@ class ExtendService : Service(), BubbleController.Host {
         private const val TOAST_ERROR_MAX_CHARS = 120
         /** Upper bound for releasing every virtual display at teardown (ends early when done). */
         private const val DESTROY_ALL_MAX_MS = 1500L
+
+        /** Lives as long as this app process: the root process's watchdog links to its death. */
+        private val CLIENT_TOKEN = android.os.Binder()
 
         /** First non-blank line of an error string, capped so Toasts never dump a Java stack trace. */
         internal fun shortError(raw: String?): String {

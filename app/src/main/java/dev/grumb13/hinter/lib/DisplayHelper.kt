@@ -432,13 +432,14 @@ class DisplayHelper {
             }
         }
 
-        fun updateVirtualDisplaySurface(displayId: Int, surface: Surface) {
+        /** Re-points [displayId] at [surface]; false when this process no longer holds that display. */
+        fun updateVirtualDisplaySurface(displayId: Int, surface: Surface): Boolean {
             var oldSurface: Surface? = null
             synchronized(displayLock) {
                 val vd = activeDisplays[displayId]
                 if (vd == null) {
                     releaseQuietly(surface)
-                    return
+                    return false
                 }
                 try {
                     vd.surface = surface
@@ -452,16 +453,26 @@ class DisplayHelper {
                 }
             }
             releaseQuietly(oldSurface)
+            return true
         }
 
         fun destroyVirtualDisplay(displayId: Int) {
             val surfaceToRelease: Surface?
+            var failure: Throwable? = null
             synchronized(displayLock) {
-                activeDisplays.remove(displayId)?.release()
+                // Review E7: a throwing release() must not leave the surface and the
+                // creation report behind (destroyAllVirtualDisplays already guards it).
+                try {
+                    activeDisplays.remove(displayId)?.release()
+                } catch (t: Throwable) {
+                    failure = t
+                }
                 surfaceToRelease = activeSurfaces.remove(displayId)
                 creationReports.remove(displayId)
             }
             releaseQuietly(surfaceToRelease)
+            // The caller still learns that the release itself failed.
+            failure?.let { throw it }
         }
 
         /**

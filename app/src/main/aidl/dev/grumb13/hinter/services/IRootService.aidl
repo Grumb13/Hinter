@@ -58,4 +58,18 @@ interface IRootService {
     // versions so Android's DisplayManagerService releases their orphaned
     // virtual displays immediately. Returns an empty string when none exist.
     String cleanupStaleRootProcesses();
+
+    // 1.6.2 (review E8): like updateVirtualDisplaySurface, but answers whether
+    // this process still holds the display. False: nothing was re-pointed and
+    // the surface was released.
+    boolean updateVirtualDisplaySurfaceChecked(int displayId, in Surface surface);
+
+    // 1.6.2 (review F2): the app registers a token from its own process. When
+    // that process dies and no new client registers within a grace period, this
+    // process undoes what the app left behind: it releases the wake locks and
+    // removes the 30 fps caps it set (tracked from executeCommand), and releases
+    // every virtual display without DESTROY mode, so their apps move to the main
+    // screen instead of closing. Returns what the previous such cleanup did
+    // ("" when none ran since the last registration).
+    String registerClient(IBinder token);
 }

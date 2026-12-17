@@ -792,9 +792,9 @@ class BubbleController(
             }
         }
         try {
-            c.updateSurface(key, ka?.surface ?: DummyKeepAlive.shared)
+            val miss = repointSurface(c, key, ka?.surface ?: DummyKeepAlive.shared)
             s.keepAlive = ka
-            log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})")
+            log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})" + (miss?.let { " NOT done: $it" } ?: ""))
             if (hidden && prefs.hiddenFpsCap) scheduleFpsCap(key) else cancelPendingFpsCap(key)
         } catch (e: Exception) {
             ka?.stop()
@@ -806,6 +806,18 @@ class BubbleController(
             }
             toast("${s.label} may stop drawing in the background: ${e.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * MediaCore.updateSurface through the checked root-process call (review E8):
+     * returns why nothing was re-pointed, or null when it was. Throws like
+     * updateSurface when the app knows no display for [key].
+     */
+    private fun repointSurface(c: MediaCore, key: String, surface: Surface): String? {
+        val id = c.virtualDisplayIds[key] ?: throw RuntimeException("Virtual display for $key not found")
+        val svc = ExtendService.svc ?: return "not connected to Shizuku"
+        return if (svc.updateVirtualDisplaySurfaceChecked(id, surface)) null
+        else "display $id is gone in the root process"
     }
 
     private fun stopKeepAlive(s: BubbleSession) {
@@ -890,8 +902,8 @@ class BubbleController(
         cancelPendingFpsCap(key)
         if (c.virtualDisplayIds.containsKey(key)) {
             try {
-                c.updateSurface(key, surface)
-                log("$key -> panel")
+                val miss = repointSurface(c, key, surface)
+                log("$key -> panel" + (miss?.let { " NOT done: $it" } ?: ""))
                 // Lab 7c: the last chance before a black panel.
                 c.virtualDisplayIds[key]?.let { id -> displayMonitor.wakeDisplay(key, id, "opening the panel") }
                 expanded.onAppPlaced(key)
