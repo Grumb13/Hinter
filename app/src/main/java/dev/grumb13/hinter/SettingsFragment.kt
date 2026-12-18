@@ -108,7 +108,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         val group = root.findViewById<MaterialButtonToggleGroup>(row.groupId)
         switch.setOnCheckedChangeListener(null)
         group.clearOnButtonCheckedListeners()
-        switch.isChecked = stored.on
+        // Below Android 13 nothing is limited, so no row may look switched on.
+        val shownOn = stored.on && enabled
+        switch.isChecked = shownOn
         switch.isEnabled = enabled
         row.buttonIds.forEachIndexed { i, id ->
             root.findViewById<MaterialButton>(id).apply {
@@ -118,7 +120,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         group.isEnabled = enabled
         group.check(row.buttonIds[choices.indexOf(stored.fps).coerceAtLeast(0)])
-        group.visibility = if (stored.on) View.VISIBLE else View.GONE
+        group.visibility = if (shownOn) View.VISIBLE else View.GONE
         switch.setOnCheckedChangeListener { _, checked ->
             // The value stays: switched on again, the row has its last choice (first time: 30).
             save(row.kind, prefs.fpsRow(row.kind).copy(on = checked))

@@ -3045,6 +3045,16 @@ class ExpandedWindow(
         drop.disappear()
         if (captured) {
             clearDragMirror()
+            // 1.6.7: the app is on its way out. Its row icon stays hidden, or it popped back
+            // into its slot until the close-out shrank it. Shown again when it is still in
+            // the row later (the drop was refused, or the move failed).
+            v.animate().cancel()
+            v.alpha = 0f
+            root.postDelayed({
+                if (rowItems[key] === v && !closingOut && !hiding && v.alpha < 1f) {
+                    v.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
+                }
+            }, DROP_ICON_RESTORE_MS)
             listener.onRowDropped(key)
             return
         }
@@ -3174,6 +3184,9 @@ class ExpandedWindow(
         const val CLOSE_OUT_MS = 200L
         const val CLOSE_OUT_TO = 0.9f
         const val CLOSE_ICON_MS = 180L
+
+        /** 1.6.7: a dropped app's row icon shows again after this when the app is still in the row. */
+        const val DROP_ICON_RESTORE_MS = 2000L
 
         /** The next app then fades in from this size; it waits at most this long for its first frame. */
         const val REVEAL_FROM = 0.96f

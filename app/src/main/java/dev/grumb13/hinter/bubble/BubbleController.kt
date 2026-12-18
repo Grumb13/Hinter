@@ -161,8 +161,10 @@ class BubbleController(
     // and rapid bubble switches never ping-pong Android's Game Mode.
     private val pendingFpsCaps = HashMap<String, Runnable>()
 
-    // 1.6.5: apps whose "windows on display" line was logged in this bubble run (main thread).
+    // 1.6.5: "pkg#display" whose "windows on display" line was logged in this bubble run,
+    // and how many per app (main thread).
     private val windowsLogged = HashSet<String>()
+    private val windowsLogCount = HashMap<String, Int>()
 
     // T9: atomic addApp guard (prevents double-tap ghost sessions & stray curtains).
     private var pendingAddPkg: String? = null
@@ -429,11 +431,18 @@ class BubbleController(
         // One 400 ms budget for both: a cap still queued must not run after the
         // cleanup below has removed every cap.
         val ioDeadline = SystemClock.uptimeMillis() + 400L
+        // 1.6.7: true when shellIo did not stop in time. A cap() already running cannot be
+        // interrupted and may save its cap only after fpsCapped is read below.
+        var shellIoLate = false
         for (ex in listOf(io, shellIo)) {
             try {
                 val left = (ioDeadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
-                if (!ex.awaitTermination(left, TimeUnit.MILLISECONDS)) ex.shutdownNow()
+                if (!ex.awaitTermination(left, TimeUnit.MILLISECONDS)) {
+                    if (ex === shellIo) shellIoLate = true
+                    ex.shutdownNow()
+                }
             } catch (_: InterruptedException) {
+                if (ex === shellIo) shellIoLate = true
                 ex.shutdownNow()
                 Thread.currentThread().interrupt()
             }
@@ -456,11 +465,13 @@ class BubbleController(
         saveIo.shutdown()
         // Release anti-sleep wake locks and 30 fps caps on a bounded helper thread so
         // shutdown never hangs the main thread if Shizuku shell IPC is slow.
-        val needsCleanup = awakeManager.anyAwake() || prefs.fpsCapped.isNotEmpty()
+        val needsCleanup = awakeManager.anyAwake() || prefs.fpsCapped.isNotEmpty() || shellIoLate
         if (needsCleanup) {
             val cleanupThread = Thread({
                 try { awakeManager.releaseAllAwake("the bubble shut down", sweep = true) } catch (_: Throwable) {}
-                try { if (prefs.fpsCapped.isNotEmpty()) fpsLimiter.uncapAll() } catch (_: Throwable) {}
+                // uncapAll() takes the limiter's lock, so it waits for a cap() still running
+                // on the late shellIo and then removes that cap too.
+                try { if (shellIoLate || prefs.fpsCapped.isNotEmpty()) fpsLimiter.uncapAll() } catch (_: Throwable) {}
             }, "bubble-shutdown-cleanup").apply {
                 isDaemon = true
                 start()
@@ -561,7 +572,9 @@ class BubbleController(
         refreshRings()
         scheduleRingTick()
         // 1.6.5: the screen is on again - the "Screen off" limit gives way to "Hidden games".
-        if (registry.ordered().any { fpsLimiter.isCapped(it.pkg) }) reapplyFpsLimits()
+        // 1.6.7: also with a limit set but none recorded yet - after a quick screen off/on a
+        // screen-off cap could still wait on shellIo, and nothing would replace it.
+        if (anyFpsLimitSetting() || registry.ordered().any { fpsLimiter.isCapped(it.pkg) }) reapplyFpsLimits()
     }
 
     /**
@@ -890,7 +903,10 @@ class BubbleController(
 
     /** 1.6.5: true when a Settings → Performance row sets a limit. */
     private fun anyFpsLimitSetting(): Boolean =
-        FpsPolicy.Kind.entries.any { prefs.fpsRow(it).on } || prefs.anyAppFpsLimit()
+        fpsLimitSupported && (FpsPolicy.Kind.entries.any { prefs.fpsRow(it).on } || prefs.anyAppFpsLimit())
+
+    /** Android's Game Mode frame-rate override needs Android 13; below it Hinter sets no limit at all. */
+    private val fpsLimitSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /**
      * 1.6.5: queues on shellIo the limit [FpsPolicy] gives [pkg] now, or its
@@ -902,7 +918,8 @@ class BubbleController(
         val off = prefs.fpsLimit(FpsPolicy.Kind.SCREEN_OFF, pkg)
         val phoneOff = displayMonitor.phoneOff
         val awake = prefs.isAwake(pkg)
-        val fps = FpsPolicy.target(shown, hidden, off, prefs.fpsLimit(FpsPolicy.Kind.HOT, pkg), phoneOff, awake, displayMonitor.thermalStatus)
+        val fps = if (!fpsLimitSupported) null
+        else FpsPolicy.target(shown, hidden, off, prefs.fpsLimit(FpsPolicy.Kind.HOT, pkg), phoneOff, awake, displayMonitor.thermalStatus)
         if (fps != null) {
             val why = FpsPolicy.reason(shown, phoneOff, awake, hidden, off)
             runShell {
@@ -912,8 +929,10 @@ class BubbleController(
                     if (shownKey != pkg) (registry.get(pkg)?.keepAlive as? ImageReaderConsumer)?.markLimit()
                 }
             }
-        } else if (anyFpsLimitSetting() || fpsLimiter.isCapped(pkg)) {
-            // Also queued while a cap may still wait on shellIo, so the removal runs after it.
+        } else {
+            // 1.6.7: always queued. A cap may still wait on shellIo (behind a slow dumpsys)
+            // and is not in fpsCapped yet; queued after it, the removal runs after it.
+            // uncap() returns at once for an app without a limit.
             runShell { fpsLimiter.uncap(pkg) }
         }
     }
@@ -932,8 +951,26 @@ class BubbleController(
         val key = shownKey ?: return
         if (!expanded.isShowing || pickerOpen) return
         if (prefs.fpsLimit(FpsPolicy.Kind.HOT, key) == null && !fpsLimiter.isCapped(key)) return
+        hotRelease?.let { main.removeCallbacks(it) }
+        hotRelease = null
+        if (displayMonitor.thermalStatus < FpsPolicy.HOT_FROM_STATUS && fpsLimiter.isCapped(key)) {
+            // 1.6.7: cooled down - full speed again only after HOT_RELEASE_MS without heat,
+            // so a status flapping around LIGHT does not switch the game's rate (and two
+            // `cmd game` calls) on every change. A new heat report cancels the wait.
+            val r = Runnable {
+                hotRelease = null
+                if (isShutDown || !running || shownKey != key || !expanded.isShowing || pickerOpen) return@Runnable
+                applyFpsLimit(key, shown = true)
+            }
+            hotRelease = r
+            main.postDelayed(r, HOT_RELEASE_MS)
+            return
+        }
         applyFpsLimit(key, shown = true)
     }
+
+    /** 1.6.7: the pending "cooled down" removal of the shown app's heat limit, or null. */
+    private var hotRelease: Runnable? = null
 
     private fun cancelPendingFpsCap(key: String) {
         pendingFpsCaps.remove(key)?.let { main.removeCallbacks(it) }
@@ -950,7 +987,8 @@ class BubbleController(
      */
     private fun removeFpsLimit(pkg: String) {
         cancelPendingFpsCap(pkg)
-        if (anyFpsLimitSetting() || fpsLimiter.isCapped(pkg)) runShell { fpsLimiter.uncap(pkg) }
+        // 1.6.7: always queued (see applyFpsLimit); a no-op for an app without a limit.
+        runShell { fpsLimiter.uncap(pkg) }
     }
 
     /** Settings' "Log tap positions": restart the tap log so the next taps are logged. Main thread. */
@@ -1470,11 +1508,19 @@ class BubbleController(
             refreshOwnChoices()
             expanded.restoreAfterRowDrop()
             log("$key went to the background - the panel stays")
+            // 1.6.7: an open picker still said "the bubble is full" (or listed the app as
+            // in the bubble), and + did nothing while it was open: show it again.
+            if (pickerOpen) {
+                pickerOpen = false
+                openPicker()
+            }
             return
         }
         log("$key went to the background - ${next.pkg} takes the panel")
-        // A drag faded the bar under the card out; the close-out brings back only the card.
-        if (expanded.closeOut(key) { afterCloseOut(key); expanded.restoreAfterRowDrop(barOnly = true) }) return
+        // 1.6.7: the reveal after the close-out (revealCard -> settled) brings back the card
+        // AND the bar the drag faded out. A separate bar fade here showed the bar under a
+        // still invisible card for about 300 ms.
+        if (expanded.closeOut(key) { afterCloseOut(key) }) return
         expanded.setRow(registry.ordered())
         refreshOwnChoices()
         select(next.pkg, checkAlive = false)
@@ -1514,9 +1560,14 @@ class BubbleController(
      * frame and visibility.
      */
     private fun logWindowsOn(key: String, id: Int) {
-        // 1.6.5: once per app per bubble start. It printed the same ~30 times in one
-        // log (after every moon switch), and each dump costs Android 30-100 ms.
-        if (!windowsLogged.add(key)) return
+        // 1.6.5: it printed the same ~30 times in one log, and each dump costs Android
+        // 30-100 ms. 1.6.7: once per display (a moon switch or a fresh display is new
+        // evidence - the line shows Shell pulling a game off its new display), and at
+        // most 3 displays per app per bubble start.
+        if (!windowsLogged.add("$key#$id")) return
+        val n = (windowsLogCount[key] ?: 0) + 1
+        windowsLogCount[key] = n
+        if (n > 3) return
         runShell {
             val r = try {
                 ExtendService.svc?.describeDisplayWindows(id)
@@ -2192,6 +2243,8 @@ class BubbleController(
         const val RING_IDLE_TICK_MS = 10_000L
         /** Settle delay after park() before the hidden fps limit (v1.5.7: 450 ms; 1.6.6: 200 ms, short hides ran uncapped). */
         const val HIDDEN_FPS_CAP_DELAY_MS = 200L
+        /** 1.6.7: the heat limit on the shown app goes only after this long without heat (no flapping). */
+        const val HOT_RELEASE_MS = 30_000L
         /** 1.6.3: the Taskbar check runs this long after a game's panel opens (the bar settles). */
         const val BOTTOM_BAR_CHECK_DELAY_MS = 1500L
         /** 1.6.3: at most one Taskbar check per display this often. */
