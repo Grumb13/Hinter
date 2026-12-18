@@ -37,7 +37,7 @@
     <string name="main_perf_screen_off_desc">Games you keep running with the moon while the phone screen is off. The setting above applies again when the screen comes on.</string>
     <string name="main_perf_hot">When the phone is hot</string>
     <string name="main_perf_hot_desc">The game you are looking at in the panel, from the first heat level. Full speed again when the phone has cooled down.</string>
-    <string name="main_perf_foot">Frames per second. 60 = no limit from Hinter. Uses Android\'s Game Mode, so apps that are not games keep full speed. The Logs show the real frame rate.</string>
+    <string name="main_perf_foot">Frames per second; off = no limit from Hinter. Full screen never has a limit. Uses Android\'s Game Mode, so apps that are not games keep full speed. Each app can have its own choice in its menu in the bubble.</string>
     <string name="main_fps_limit_unsupported">Requires Android 13 or higher (Android Game Mode).</string>
     <string name="main_display_title">Display</string>
     <string name="main_panel_title">Panel</string>
@@ -209,6 +209,12 @@
     <string name="look_color_bar">Sidebar &amp; handle</string>
     <string name="look_color_bar_desc">Background of the edge handle and sidebar dock.</string>
     <string name="look_color_accent">Active &amp; accent</string>
+    <string name="look_section_colors_all">Colors</string>
+    <string name="look_colors_title">All colors</string>
+    <string name="look_colors_closed">%1$d colors for the overlay and the app status. Tap to show them.</string>
+    <string name="look_colors_open">Tap a color to change it, or here to fold them away.</string>
+    <string name="look_sidebar_edge_desc">The side of the screen the handle and the bar sit on.</string>
+    <string name="look_sidebar_hide_desc">The bar closes by itself when nothing is touched.</string>
     <string name="look_color_accent_desc">Plus ring, active awake button, moon badge, and accent stripe.</string>
     <string name="look_color_tile">Bottom bar</string>
     <string name="look_color_tile_desc">Background of the bottom control bar and sidebar + button.</string>

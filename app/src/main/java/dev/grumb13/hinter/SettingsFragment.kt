@@ -1,44 +1,39 @@
 package dev.grumb13.hinter
 
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.slider.Slider
 import com.google.android.material.materialswitch.MaterialSwitch
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.services.ExtendService
-import kotlin.math.roundToInt
 
-/** Performance (frame-rate limits), display, sidebar placement, Logs and troubleshooting. */
+/** Performance (frame-rate limits), the panel, display, Logs and troubleshooting. 1.6.7: Sidebar moved to Appearance. */
 class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private val prefs by lazy { Prefs(requireContext().applicationContext) }
-    private val hideButtons = intArrayOf(R.id.sidebarHide0, R.id.sidebarHide1, R.id.sidebarHide2, R.id.sidebarHide3)
-    private val hiddenButtons = intArrayOf(R.id.perfHidden0, R.id.perfHidden1, R.id.perfHidden2, R.id.perfHidden3)
-    private val offButtons = intArrayOf(R.id.perfOff0, R.id.perfOff1, R.id.perfOff2, R.id.perfOff3)
-    private val hotButtons = intArrayOf(R.id.perfHot0, R.id.perfHot1, R.id.perfHot2)
+
+    /** One Performance row: its switch, its choices (folded away while off) and their buttons. */
+    private class PerfRow(val kind: FpsPolicy.Kind, val switchId: Int, val groupId: Int, val buttonIds: IntArray)
+
+    private val perfRows = listOf(
+        PerfRow(FpsPolicy.Kind.HIDDEN, R.id.perfHiddenSwitch, R.id.perfHiddenGroup,
+            intArrayOf(R.id.perfHidden0, R.id.perfHidden1, R.id.perfHidden2, R.id.perfHidden3)),
+        PerfRow(FpsPolicy.Kind.SCREEN_OFF, R.id.perfOffSwitch, R.id.perfOffGroup,
+            intArrayOf(R.id.perfOff0, R.id.perfOff1, R.id.perfOff2, R.id.perfOff3)),
+        PerfRow(FpsPolicy.Kind.HOT, R.id.perfHotSwitch, R.id.perfHotGroup,
+            intArrayOf(R.id.perfHot0, R.id.perfHot1, R.id.perfHot2))
+    )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         TabInsets.apply(view.findViewById(R.id.settingsRoot))
-        hideButtons.forEachIndexed { i, id ->
-            val seconds = SidebarSettings.HIDE_CHOICES_S[i]
-            view.findViewById<MaterialButton>(id).text =
-                if (seconds > 0) getString(R.string.main_sidebar_hide_s, seconds)
-                else getString(R.string.main_sidebar_hide_never)
-        }
-        view.findViewById<Slider>(R.id.sidebarHeightSlider).apply {
-            setLabelFormatter { getString(R.string.unit_percent, it.roundToInt()) }
-            addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
-                override fun onStartTrackingTouch(slider: Slider) {}
-                override fun onStopTrackingTouch(slider: Slider) = sidebarChanged(say = true)
-            })
-        }
         view.findViewById<View>(R.id.logsRow).setOnClickListener {
             startActivity(Intent(requireContext(), LogsActivity::class.java))
         }
@@ -77,7 +72,6 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             prefs.logTapPositions = checked
             ExtendService.instance?.controller?.onTapPositionLoggingChanged(checked)
         }
-        refreshSidebar(root)
         refreshDragAway(root)
     }
 
@@ -96,89 +90,55 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     /**
-     * 1.6.5 Performance card: one button row per frame-rate setting. A choice is
-     * saved and handed to the running bubble at once (every app gets its new limit).
+     * 1.6.7 Performance card: each row is a switch (off = no limit from Hinter) whose
+     * choices fold out while it is on. A change is saved and handed to the running
+     * bubble at once (every app gets its new limit).
      */
     private fun refreshPerformance(root: View) {
         val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         root.findViewById<TextView>(R.id.perfFoot)
             .setText(if (supported) R.string.main_perf_foot else R.string.main_fps_limit_unsupported)
-        bindFpsGroup(root, R.id.perfHiddenGroup, hiddenButtons, FpsPolicy.HIDDEN_CHOICES, prefs.hiddenFps, supported) {
-            prefs.hiddenFps = it
-        }
-        bindFpsGroup(root, R.id.perfOffGroup, offButtons, FpsPolicy.SCREEN_OFF_CHOICES, prefs.screenOffFps, supported) {
-            prefs.screenOffFps = it
-        }
-        bindFpsGroup(root, R.id.perfHotGroup, hotButtons, FpsPolicy.HOT_CHOICES, prefs.hotFps, supported) {
-            prefs.hotFps = it
-        }
+        perfRows.forEach { bindPerfRow(root, it, supported) }
     }
 
-    private fun bindFpsGroup(
-        root: View,
-        groupId: Int,
-        buttonIds: IntArray,
-        choices: IntArray,
-        current: Int,
-        enabled: Boolean,
-        save: (Int) -> Unit
-    ) {
-        val group = root.findViewById<MaterialButtonToggleGroup>(groupId)
+    private fun bindPerfRow(root: View, row: PerfRow, enabled: Boolean) {
+        val stored = prefs.fpsRow(row.kind)
+        val choices = row.kind.choices
+        val switch = root.findViewById<MaterialSwitch>(row.switchId)
+        val group = root.findViewById<MaterialButtonToggleGroup>(row.groupId)
+        switch.setOnCheckedChangeListener(null)
         group.clearOnButtonCheckedListeners()
-        buttonIds.forEachIndexed { i, id ->
+        switch.isChecked = stored.on
+        switch.isEnabled = enabled
+        row.buttonIds.forEachIndexed { i, id ->
             root.findViewById<MaterialButton>(id).apply {
                 text = choices[i].toString()
                 isEnabled = enabled
             }
         }
         group.isEnabled = enabled
-        group.check(buttonIds[choices.indexOf(current).coerceAtLeast(0)])
+        group.check(row.buttonIds[choices.indexOf(stored.fps).coerceAtLeast(0)])
+        group.visibility = if (stored.on) View.VISIBLE else View.GONE
+        switch.setOnCheckedChangeListener { _, checked ->
+            // The value stays: switched on again, the row has its last choice (first time: 30).
+            save(row.kind, prefs.fpsRow(row.kind).copy(on = checked))
+            (root.findViewById<View>(R.id.perfCard) as? ViewGroup)?.let {
+                TransitionManager.beginDelayedTransition(it, AutoTransition().setDuration(180))
+            }
+            group.visibility = if (checked) View.VISIBLE else View.GONE
+        }
         group.addOnButtonCheckedListener { _, id, checked ->
             if (!checked) return@addOnButtonCheckedListener
-            val index = buttonIds.indexOf(id)
+            val index = row.buttonIds.indexOf(id)
             if (index < 0) return@addOnButtonCheckedListener
-            save(choices[index])
-            ExtendService.instance?.controller?.onFpsSettingsChanged()
+            val now = prefs.fpsRow(row.kind)
+            if (now.fps == choices[index]) return@addOnButtonCheckedListener
+            save(row.kind, now.copy(fps = choices[index]))
         }
     }
 
-    /** Stored controls are restored on tab entry; a change moves the handle live. */
-    private fun refreshSidebar(root: View) {
-        val edgeGroup = root.findViewById<MaterialButtonToggleGroup>(R.id.sidebarEdgeGroup)
-        edgeGroup.clearOnButtonCheckedListeners()
-        edgeGroup.check(if (prefs.sidebarOnRight) R.id.sidebarEdgeRight else R.id.sidebarEdgeLeft)
-        edgeGroup.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked) return@addOnButtonCheckedListener
-            prefs.sidebarOnRight = id == R.id.sidebarEdgeRight
-            sidebarChanged(say = true)
-        }
-
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val currentCentre = if (isLandscape && !prefs.sidebarCentreLand.isNaN()) prefs.sidebarCentreLand else prefs.sidebarCentre
-        val heightSlider = root.findViewById<Slider>(R.id.sidebarHeightSlider)
-        heightSlider.clearOnChangeListeners()
-        heightSlider.value = SidebarSettings.centreToPercent(currentCentre)
-        heightSlider.addOnChangeListener { _, value, fromUser ->
-            if (!fromUser) return@addOnChangeListener
-            val fraction = SidebarSettings.percentToCentre(value)
-            if (isLandscape) prefs.sidebarCentreLand = fraction else prefs.sidebarCentre = fraction
-            sidebarChanged(say = false)
-        }
-
-        val hideGroup = root.findViewById<MaterialButtonToggleGroup>(R.id.sidebarHideGroup)
-        hideGroup.clearOnButtonCheckedListeners()
-        val choice = SidebarSettings.HIDE_CHOICES_S.indexOf(SidebarSettings.hideChoice(prefs.sidebarHideSeconds))
-        hideGroup.check(hideButtons[choice])
-        hideGroup.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked) return@addOnButtonCheckedListener
-            val index = hideButtons.indexOf(id)
-            if (index < 0) return@addOnButtonCheckedListener
-            prefs.sidebarHideSeconds = SidebarSettings.HIDE_CHOICES_S[index]
-            sidebarChanged(say = true)
-        }
-    }
-
-    private fun sidebarChanged(say: Boolean) {
-        ExtendService.instance?.controller?.onSidebarSettingsChanged(say)
+    private fun save(kind: FpsPolicy.Kind, row: FpsPolicy.Row) {
+        prefs.setFpsRow(kind, row)
+        ExtendService.instance?.controller?.onFpsSettingsChanged()
     }
 }

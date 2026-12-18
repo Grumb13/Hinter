@@ -228,7 +228,9 @@ class BubbleController(
             }
             // 1.6.5: "Screen off" limit for the moon apps (phoneOff is already true).
             // The moon setting counts, not whether its wake lock was taken.
-            if (prefs.screenOffFps < prefs.hiddenFps && registry.ordered().any { prefs.isAwake(it.pkg) }) reapplyFpsLimits()
+            if (registry.ordered().any { prefs.isAwake(it.pkg) && FpsPolicy.screenOffLowers(prefs.fpsLimit(FpsPolicy.Kind.HIDDEN, it.pkg), prefs.fpsLimit(FpsPolicy.Kind.SCREEN_OFF, it.pkg)) }) {
+                reapplyFpsLimits()
+            }
         },
         onThermalChanged = { onThermalChanged() },
         onScreenCameOn = { onScreenCameOnForBars() },
@@ -884,18 +886,20 @@ class BubbleController(
     }
 
     /** 1.6.5: true when a Settings → Performance row sets a limit. */
-    private fun anyFpsLimitSetting(): Boolean = FpsPolicy.anyLimit(prefs.hiddenFps, prefs.screenOffFps, prefs.hotFps)
+    private fun anyFpsLimitSetting(): Boolean =
+        FpsPolicy.Kind.entries.any { prefs.fpsRow(it).on } || prefs.anyAppFpsLimit()
 
     /**
      * 1.6.5: queues on shellIo the limit [FpsPolicy] gives [pkg] now, or its
      * removal. [shown]: [pkg] is in the open panel. Main thread.
      */
     private fun applyFpsLimit(pkg: String, shown: Boolean) {
-        val hidden = prefs.hiddenFps
-        val off = prefs.screenOffFps
+        // 1.6.7: the app's own choices from its menu win over Settings.
+        val hidden = prefs.fpsLimit(FpsPolicy.Kind.HIDDEN, pkg)
+        val off = prefs.fpsLimit(FpsPolicy.Kind.SCREEN_OFF, pkg)
         val phoneOff = displayMonitor.phoneOff
         val awake = prefs.isAwake(pkg)
-        val fps = FpsPolicy.target(shown, hidden, off, prefs.hotFps, phoneOff, awake, displayMonitor.thermalStatus)
+        val fps = FpsPolicy.target(shown, hidden, off, prefs.fpsLimit(FpsPolicy.Kind.HOT, pkg), phoneOff, awake, displayMonitor.thermalStatus)
         if (fps != null) {
             val why = FpsPolicy.reason(shown, phoneOff, awake, hidden, off)
             runShell {
@@ -924,7 +928,7 @@ class BubbleController(
         if (isShutDown || !running) return
         val key = shownKey ?: return
         if (!expanded.isShowing || pickerOpen) return
-        if (prefs.hotFps >= FpsPolicy.NO_LIMIT && !fpsLimiter.isCapped(key)) return
+        if (prefs.fpsLimit(FpsPolicy.Kind.HOT, key) == null && !fpsLimiter.isCapped(key)) return
         applyFpsLimit(key, shown = true)
     }
 
@@ -962,8 +966,22 @@ class BubbleController(
     }
 
     private fun fpsSettingsText(): String {
-        fun v(fps: Int) = if (fps >= FpsPolicy.NO_LIMIT) "no limit" else "$fps fps"
-        return "hidden games ${v(prefs.hiddenFps)}, screen off ${v(prefs.screenOffFps)}, when hot ${v(prefs.hotFps)}"
+        fun v(kind: FpsPolicy.Kind) = FpsPolicy.describe(prefs.fpsRow(kind).limit)
+        val own = registry.ordered().count { prefs.hasOwnFps(it.pkg) }
+        return "hidden games ${v(FpsPolicy.Kind.HIDDEN)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}" +
+            if (own > 0) "; $own app(s) in the bubble with own choices" else ""
+    }
+
+    /** 1.6.7: one entry per app in the bubble for the Status orb; true = it has a frame-rate limit now. */
+    fun statusDots(): List<Boolean> = if (isShutDown) emptyList() else registry.ordered().map { fpsLimiter.isCapped(it.pkg) }
+
+    /** 1.6.7: [pkg]'s own choices changed in its menu: it gets its new limit now. */
+    fun onAppFpsChanged(pkg: String) {
+        if (isShutDown || registry.get(pkg) == null) return
+        fun v(kind: FpsPolicy.Kind) = prefs.appFps(kind, pkg)?.let { if (it == FpsPolicy.APP_OFF) "off" else "$it fps" } ?: "settings"
+        log("own choices for $pkg: hidden ${v(FpsPolicy.Kind.HIDDEN)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}")
+        cancelPendingFpsCap(pkg)
+        applyFpsLimit(pkg, shown = pkg == shownKey && expanded.isShowing && !pickerOpen)
     }
 
     override fun onPanelSurface(key: String, surface: Surface) {

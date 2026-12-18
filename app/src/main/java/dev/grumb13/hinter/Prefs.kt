@@ -45,37 +45,54 @@ class Prefs(val context: Context) {
     }
 
     /**
-     * 1.6.5 Settings → Performance → Hidden games: 60 (no limit, the default) / 45 / 30 / 15.
-     * Until it is set, it follows 1.6.4's switch "30 fps for hidden games" (on = 30).
+     * 1.6.7 Settings → Performance: one switch + value per [FpsPolicy.Kind]. Until a row
+     * is set, it follows the older stored number (1.6.5/1.6.6, 60 = off) or 1.6.4's
+     * switch "30 fps for hidden games" ([FpsPolicy.row]).
      */
-    var hiddenFps: Int
-        get() = if (prefs.contains("hiddenFps")) {
-            FpsPolicy.sanitize(prefs.getInt("hiddenFps", FpsPolicy.HIDDEN_DEFAULT), FpsPolicy.HIDDEN_CHOICES, FpsPolicy.HIDDEN_DEFAULT)
-        } else {
-            FpsPolicy.hiddenFromOldSwitch(if (prefs.contains("hiddenFpsCap")) prefs.getBoolean("hiddenFpsCap", false) else null)
-        }
-        set(value) {
-            prefs.edit { putInt("hiddenFps", value) }
-        }
-
-    /** True when the hidden-games row sets a limit. */
-    val hiddenFpsCap: Boolean get() = hiddenFps < FpsPolicy.NO_LIMIT
-
-    /** 1.6.5 Settings → Performance → Screen off (moon apps, phone screen off): 60 / 45 / 30 (default) / 15. */
-    var screenOffFps: Int
-        get() = FpsPolicy.sanitize(
-            prefs.getInt("screenOffFps", FpsPolicy.SCREEN_OFF_DEFAULT), FpsPolicy.SCREEN_OFF_CHOICES, FpsPolicy.SCREEN_OFF_DEFAULT
+    fun fpsRow(kind: FpsPolicy.Kind): FpsPolicy.Row {
+        val k = FPS_KEYS.getValue(kind)
+        return FpsPolicy.row(
+            kind,
+            storedOn = if (prefs.contains(k.on)) prefs.getBoolean(k.on, false) else null,
+            storedFps = if (prefs.contains(k.fps)) prefs.getInt(k.fps, FpsPolicy.FIRST_ON) else null,
+            legacyFps = if (prefs.contains(k.legacy)) prefs.getInt(k.legacy, FpsPolicy.LEGACY_NO_LIMIT) else null,
+            legacySwitch = k.legacySwitch?.let { if (prefs.contains(it)) prefs.getBoolean(it, false) else null }
         )
-        set(value) {
-            prefs.edit { putInt("screenOffFps", value) }
-        }
+    }
 
-    /** 1.6.5 Settings → Performance → When the phone is hot (the shown app): 60 (default) / 45 / 30. */
-    var hotFps: Int
-        get() = FpsPolicy.sanitize(prefs.getInt("hotFps", FpsPolicy.HOT_DEFAULT), FpsPolicy.HOT_CHOICES, FpsPolicy.HOT_DEFAULT)
-        set(value) {
-            prefs.edit { putInt("hotFps", value) }
+    fun setFpsRow(kind: FpsPolicy.Kind, row: FpsPolicy.Row) {
+        val k = FPS_KEYS.getValue(kind)
+        prefs.edit {
+            putBoolean(k.on, row.on)
+            putInt(k.fps, row.fps)
         }
+    }
+
+    /** 1.6.7: [pkg]'s own choice for [kind] from its menu in the bubble, or null (it follows Settings). */
+    fun appFps(kind: FpsPolicy.Kind, pkg: String): Int? =
+        FpsPolicy.sanitizeApp(kind, parseIntMap(prefs.getString(FPS_KEYS.getValue(kind).perApp, null))[pkg])
+
+    /** Sets [pkg]'s own choice for [kind]; null removes it (back to Settings). */
+    fun setAppFps(kind: FpsPolicy.Kind, pkg: String, value: Int?) {
+        val key = FPS_KEYS.getValue(kind).perApp
+        val map = parseIntMap(prefs.getString(key, null)).toMutableMap()
+        if (value == null) map.remove(pkg) else map[pkg] = value
+        prefs.edit { putString(key, formatIntMap(map)) }
+    }
+
+    /** The limit [kind] gives [pkg] now: its own choice over Settings ([FpsPolicy.appLimit]). */
+    fun fpsLimit(kind: FpsPolicy.Kind, pkg: String): Int? = FpsPolicy.appLimit(fpsRow(kind), appFps(kind, pkg))
+
+    /** True when [pkg] has an own choice for any row (the dot on its icon and menu button). */
+    fun hasOwnFps(pkg: String): Boolean = FpsPolicy.Kind.entries.any { appFps(it, pkg) != null }
+
+    /** True when some app has an own choice that sets a limit. */
+    fun anyAppFpsLimit(): Boolean = FpsPolicy.Kind.entries.any { kind ->
+        parseIntMap(prefs.getString(FPS_KEYS.getValue(kind).perApp, null)).values.any { FpsPolicy.sanitizeApp(kind, it)?.let { v -> v > 0 } == true }
+    }
+
+    /** Removes every own choice of [pkg] (its menu's Reset); the panel size stays. */
+    fun clearAppFps(pkg: String) = FpsPolicy.Kind.entries.forEach { setAppFps(it, pkg, null) }
 
     /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). On by default. */
     var measureHitches: Boolean
@@ -261,6 +278,28 @@ class Prefs(val context: Context) {
         }
 
     companion object {
+        private class FpsKeys(val on: String, val fps: String, val legacy: String, val legacySwitch: String?, val perApp: String)
+
+        private val FPS_KEYS = mapOf(
+            FpsPolicy.Kind.HIDDEN to FpsKeys("fpsHiddenOn", "fpsHidden", "hiddenFps", "hiddenFpsCap", "appFpsHidden"),
+            FpsPolicy.Kind.SCREEN_OFF to FpsKeys("fpsScreenOffOn", "fpsScreenOff", "screenOffFps", null, "appFpsScreenOff"),
+            FpsPolicy.Kind.HOT to FpsKeys("fpsHotOn", "fpsHot", "hotFps", null, "appFpsHot")
+        )
+
+        /** "pkg=30" per line, like [parsePanelSizes]; lines that do not parse are skipped. */
+        internal fun parseIntMap(raw: String?): Map<String, Int> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            val out = LinkedHashMap<String, Int>()
+            raw.split('\n').forEach { line ->
+                val parts = line.split('=', limit = 2)
+                val v = parts.getOrNull(1)?.toIntOrNull()
+                if (parts.size == 2 && parts[0].isNotBlank() && v != null) out[parts[0]] = v
+            }
+            return out
+        }
+
+        internal fun formatIntMap(map: Map<String, Int>): String = map.entries.joinToString("\n") { "${it.key}=${it.value}" }
+
         internal fun parsePanelSizes(raw: String?): Map<String, PanelSize> {
             if (raw.isNullOrBlank()) return emptyMap()
             val out = LinkedHashMap<String, PanelSize>()

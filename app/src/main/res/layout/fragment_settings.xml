@@ -57,21 +57,42 @@
                             android:textSize="12sp"
                             android:textStyle="bold"/>
 
-                    <TextView
-                            android:layout_width="wrap_content"
+                    <!-- 1.6.7: a switch per row; its choices fold out while it is on. -->
+                    <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="@string/main_perf_hidden"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp"
-                            android:textStyle="bold"/>
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/main_perf_hidden_desc"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="13sp"/>
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                        <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/main_perf_hidden"
+                                    android:textColor="?android:attr/textColorPrimary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/main_perf_hidden_desc"
+                                    android:textColor="?android:attr/textColorSecondary"
+                                    android:textSize="13sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/perfHiddenSwitch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:contentDescription="@string/main_perf_hidden"/>
+                    </LinearLayout>
                     <com.google.android.material.button.MaterialButtonToggleGroup
                             android:id="@+id/perfHiddenGroup"
                             android:layout_width="match_parent"
@@ -122,21 +143,42 @@
                                 android:paddingHorizontal="4dp"/>
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                    <TextView
-                            android:layout_width="wrap_content"
+                    <!-- 1.6.7: a switch per row; its choices fold out while it is on. -->
+                    <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="16dp"
-                            android:text="@string/main_perf_screen_off"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp"
-                            android:textStyle="bold"/>
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/main_perf_screen_off_desc"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="13sp"/>
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                        <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/main_perf_screen_off"
+                                    android:textColor="?android:attr/textColorPrimary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/main_perf_screen_off_desc"
+                                    android:textColor="?android:attr/textColorSecondary"
+                                    android:textSize="13sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/perfOffSwitch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:contentDescription="@string/main_perf_screen_off"/>
+                    </LinearLayout>
                     <com.google.android.material.button.MaterialButtonToggleGroup
                             android:id="@+id/perfOffGroup"
                             android:layout_width="match_parent"
@@ -187,21 +229,42 @@
                                 android:paddingHorizontal="4dp"/>
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                    <TextView
-                            android:layout_width="wrap_content"
+                    <!-- 1.6.7: a switch per row; its choices fold out while it is on. -->
+                    <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="16dp"
-                            android:text="@string/main_perf_hot"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp"
-                            android:textStyle="bold"/>
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/main_perf_hot_desc"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="13sp"/>
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                        <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/main_perf_hot"
+                                    android:textColor="?android:attr/textColorPrimary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/main_perf_hot_desc"
+                                    android:textColor="?android:attr/textColorSecondary"
+                                    android:textSize="13sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/perfHotSwitch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:contentDescription="@string/main_perf_hot"/>
+                    </LinearLayout>
                     <com.google.android.material.button.MaterialButtonToggleGroup
                             android:id="@+id/perfHotGroup"
                             android:layout_width="match_parent"
@@ -390,153 +453,6 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="@color/surface"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeWidth="0dp">
-
-            <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="16dp">
-
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/main_sidebar_title"
-                        android:textAllCaps="true"
-                        android:letterSpacing="0.08"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="12sp"
-                        android:textStyle="bold"/>
-
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="@string/main_sidebar_edge"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="16sp"
-                        android:textStyle="bold"/>
-
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/sidebarEdgeGroup"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        app:singleSelection="true"
-                        app:selectionRequired="true">
-
-                    <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sidebarEdgeLeft"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/main_sidebar_left"/>
-
-                    <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sidebarEdgeRight"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/main_sidebar_right"/>
-                </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="@string/main_sidebar_height"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="16sp"
-                        android:textStyle="bold"/>
-
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/main_sidebar_height_desc"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="13sp"/>
-
-                <com.google.android.material.slider.Slider
-                        android:id="@+id/sidebarHeightSlider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:contentDescription="@string/main_sidebar_height"
-                        android:stepSize="1"
-                        android:value="45"
-                        android:valueFrom="10"
-                        android:valueTo="85"
-                        app:tickVisible="false"/>
-
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/main_sidebar_hide"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="16sp"
-                        android:textStyle="bold"/>
-
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/sidebarHideGroup"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        app:singleSelection="true"
-                        app:selectionRequired="true">
-
-                    <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sidebarHide0"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:paddingHorizontal="4dp"/>
-
-                    <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sidebarHide1"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:paddingHorizontal="4dp"/>
-
-                    <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sidebarHide2"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:paddingHorizontal="4dp"/>
-
-                    <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sidebarHide3"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:paddingHorizontal="4dp"/>
-                </com.google.android.material.button.MaterialButtonToggleGroup>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
 
         <com.google.android.material.card.MaterialCardView
                 android:id="@+id/logsRow"

@@ -71,6 +71,13 @@ class AppearanceFragment : Fragment() {
     private var stripeStyleRow: View? = null
     private var appNamesRow: View? = null
     private var previewHighlight: ColorKey? = null
+    // 1.6.7: the colour rows fold into one line; open stays open across rebuilds.
+    private var colorsOpen = false
+    // 1.6.7: Sidebar placement (moved from Settings). Stored in Prefs, not in the look,
+    // and the handle drag changes the height, so the rows refresh on every tab entry.
+    private var sidebarEdgeRow: PickRow? = null
+    private var sidebarHideRow: PickRow? = null
+    private var sidebarHeightRow: SliderRow? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -162,6 +169,9 @@ class AppearanceFragment : Fragment() {
         stripeColorRow = null
         stripeStyleRow = null
         appNamesRow = null
+        sidebarEdgeRow = null
+        sidebarHideRow = null
+        sidebarHeightRow = null
         content = null
         preview = null
         scrollView = null
@@ -170,6 +180,7 @@ class AppearanceFragment : Fragment() {
 
     fun refreshFromHost() {
         if (!isAdded || view == null) return
+        refreshSidebarRows()
         // Rebuilding the list resets the scroll position, so only do it when the
         // stored look actually differs from what this screen already shows.
         val stored = prefs.look
@@ -235,26 +246,60 @@ class AppearanceFragment : Fragment() {
         slider(themeSection, getString(R.string.look_transparency), getString(R.string.look_transparency_desc),
             0, LookSettings.SEE_THROUGH_MAX, look.seeThrough, { getString(R.string.unit_percent, it) }) { n -> look.copy(seeThrough = n) }
 
-        val overlayColors = addSection(getString(R.string.look_section_colors))
+        // 1.6.7: every colour in one card, folded to one line until it is tapped.
+        val colors = addSection(getString(R.string.look_section_colors_all))
+        val colorsBody = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (colorsOpen) View.VISIBLE else View.GONE
+        }
+        val allKeys = OVERLAY_COLOR_KEYS + STATUS_COLOR_KEYS
+        val foldSummary = { if (colorsOpen) getString(R.string.look_colors_open) else getString(R.string.look_colors_closed, allKeys.size) }
+        val foldRow = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minimumHeight = dp(64)
+            isClickable = true
+            isFocusable = true
+            background = selectableItemBackground()
+        }
+        val foldText = textColumn(getString(R.string.look_colors_title), foldSummary())
+        foldRow.addView(foldText, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val chevron = TextView(requireContext()).apply {
+            text = if (colorsOpen) "\u25B4" else "\u25BE"
+            textSize = 18f
+            setTextColor(themeColor(android.R.attr.textColorSecondary))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        foldRow.addView(chevron, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+        foldRow.setOnClickListener {
+            colorsOpen = !colorsOpen
+            (foldText.getChildAt(1) as? TextView)?.text = foldSummary()
+            chevron.text = if (colorsOpen) "\u25B4" else "\u25BE"
+            android.transition.TransitionManager.beginDelayedTransition(content, android.transition.AutoTransition().setDuration(180))
+            colorsBody.visibility = if (colorsOpen) View.VISIBLE else View.GONE
+        }
+        colors.addView(foldRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        colors.addView(colorsBody, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         OVERLAY_COLOR_KEYS.forEach { key ->
-            colorRow(overlayColors, key, colorName(key), colorSummary(key), palette.of(key)) { showColorPicker(key) }
+            colorRow(colorsBody, key, colorName(key), colorSummary(key), palette.of(key)) { showColorPicker(key) }
         }
-
-        val statusColors = addSection(getString(R.string.look_section_status_colors))
+        colorsBody.addView(TextView(requireContext()).apply {
+            text = getString(R.string.look_section_status_colors)
+            textSize = 12f
+            isAllCaps = true
+            letterSpacing = 0.08f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(themeColor(android.R.attr.textColorSecondary))
+            setPadding(dp(16), dp(12), dp(16), dp(4))
+        })
         STATUS_COLOR_KEYS.forEach { key ->
-            colorRow(statusColors, key, colorName(key), colorSummary(key), palette.of(key)) { showColorPicker(key) }
+            colorRow(colorsBody, key, colorName(key), colorSummary(key), palette.of(key)) { showColorPicker(key) }
         }
 
+        // 1.6.7: where the sidebar sits and when it hides (from Settings), then what it shows.
         val sidebar = addSection(getString(R.string.look_section_sidebar))
-        choice(sidebar, getString(R.string.look_stripe_show), getString(R.string.look_stripe_show_desc),
-            listOf(getString(R.string.look_stripe_off), getString(R.string.look_stripe_running), getString(R.string.look_stripe_always)),
-            StripeShow.entries.indexOf(look.stripeShow)) { i -> look.copy(stripeShow = StripeShow.entries[i]) }
-        stripeColorRow = choice(sidebar, getString(R.string.look_stripe_color), getString(R.string.look_stripe_color_desc),
-            listOf(getString(R.string.look_stripe_status), getString(R.string.look_stripe_fps), getString(R.string.look_stripe_app), getString(R.string.look_stripe_fixed)),
-            StripeColor.entries.indexOf(look.stripeColor)) { i -> look.copy(stripeColor = StripeColor.entries[i]) }
-        stripeStyleRow = choice(sidebar, getString(R.string.look_stripe_style), getString(R.string.look_stripe_style_desc),
-            listOf(getString(R.string.look_per_app), getString(R.string.look_one), getString(R.string.look_dots)),
-            StripeStyle.entries.indexOf(look.stripeStyle)) { i -> look.copy(stripeStyle = StripeStyle.entries[i]) }
+        buildSidebarPlacement(sidebar)
         switch(sidebar, getString(R.string.look_fps_display), getString(R.string.look_fps_display_desc), look.showFps) {
             look.withFpsDisplay(it)
         }
@@ -266,9 +311,18 @@ class AppearanceFragment : Fragment() {
         }
         choice(sidebar, getString(R.string.look_icon_size), getString(R.string.look_icon_size_desc),
             listOf(getString(R.string.size_small_short), getString(R.string.size_medium_short), getString(R.string.size_large_short)), IconSize.entries.indexOf(look.iconSize)) { i -> look.copy(iconSize = IconSize.entries[i]) }
-        refreshDependentRows()
 
         val handle = addSection(getString(R.string.look_section_handle))
+        choice(handle, getString(R.string.look_stripe_show), getString(R.string.look_stripe_show_desc),
+            listOf(getString(R.string.look_stripe_off), getString(R.string.look_stripe_running), getString(R.string.look_stripe_always)),
+            StripeShow.entries.indexOf(look.stripeShow)) { i -> look.copy(stripeShow = StripeShow.entries[i]) }
+        stripeColorRow = choice(handle, getString(R.string.look_stripe_color), getString(R.string.look_stripe_color_desc),
+            listOf(getString(R.string.look_stripe_status), getString(R.string.look_stripe_fps), getString(R.string.look_stripe_app), getString(R.string.look_stripe_fixed)),
+            StripeColor.entries.indexOf(look.stripeColor)) { i -> look.copy(stripeColor = StripeColor.entries[i]) }
+        stripeStyleRow = choice(handle, getString(R.string.look_stripe_style), getString(R.string.look_stripe_style_desc),
+            listOf(getString(R.string.look_per_app), getString(R.string.look_one), getString(R.string.look_dots)),
+            StripeStyle.entries.indexOf(look.stripeStyle)) { i -> look.copy(stripeStyle = StripeStyle.entries[i]) }
+        refreshDependentRows()
         choice(handle, getString(R.string.look_long_press), getString(R.string.look_long_press_desc),
             listOf(getString(R.string.look_long_press_move), getString(R.string.look_long_press_open), getString(R.string.look_off)),
             HandleLongPress.entries.indexOf(look.longPress)) { i -> look.copy(longPress = HandleLongPress.entries[i]) }
@@ -348,14 +402,17 @@ class AppearanceFragment : Fragment() {
         return rows
     }
 
-    private fun choice(
+    /** A row whose button opens a list to pick from; [setSelected] moves it without calling [onPick]. */
+    private class PickRow(val row: View, val setSelected: (Int) -> Unit)
+
+    private fun pickRow(
         section: LinearLayout,
         title: String,
         summary: String,
         labels: List<String>,
         selected: Int,
-        reduce: (Int) -> LookSettings
-    ): View {
+        onPick: (Int) -> Unit
+    ): PickRow {
         val row = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -370,16 +427,72 @@ class AppearanceFragment : Fragment() {
             minWidth = dp(72)
             minimumHeight = dp(48)
             contentDescription = getString(R.string.look_choose_value, title, text)
-            setOnClickListener { showChoice(title, labels, currentSelection) { i ->
-                currentSelection = i
-                update(reduce(i))
-                text = labels[i]
-                contentDescription = getString(R.string.look_choose_value, title, text)
-            } }
+        }
+        val show: (Int) -> Unit = { i ->
+            currentSelection = i
+            button.text = labels.getOrElse(i) { labels.firstOrNull().orEmpty() }
+            button.contentDescription = getString(R.string.look_choose_value, title, button.text)
+        }
+        button.setOnClickListener {
+            showChoice(title, labels, currentSelection) { i ->
+                show(i)
+                onPick(i)
+            }
         }
         row.addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         section.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        return row
+        return PickRow(row, show)
+    }
+
+    private fun choice(
+        section: LinearLayout,
+        title: String,
+        summary: String,
+        labels: List<String>,
+        selected: Int,
+        reduce: (Int) -> LookSettings
+    ): View = pickRow(section, title, summary, labels, selected) { i -> update(reduce(i)) }.row
+
+    /**
+     * 1.6.7: Edge, Height on the edge and Hide the bar after (moved from Settings). They
+     * are Prefs, applied live through the controller like before.
+     */
+    private fun buildSidebarPlacement(section: LinearLayout) {
+        sidebarEdgeRow = pickRow(section, getString(R.string.main_sidebar_edge), getString(R.string.look_sidebar_edge_desc),
+            listOf(getString(R.string.main_sidebar_left), getString(R.string.main_sidebar_right)),
+            if (prefs.sidebarOnRight) 1 else 0) { i ->
+            prefs.sidebarOnRight = i == 1
+            ExtendService.instance?.controller?.onSidebarSettingsChanged(true)
+        }
+        sidebarHeightRow = sliderRow(section, getString(R.string.main_sidebar_height), getString(R.string.main_sidebar_height_desc),
+            10, 85, currentSidebarPercent(), { getString(R.string.unit_percent, it) }) { n, done ->
+            val fraction = SidebarSettings.percentToCentre(n.toFloat())
+            if (isLandscape()) prefs.sidebarCentreLand = fraction else prefs.sidebarCentre = fraction
+            ExtendService.instance?.controller?.onSidebarSettingsChanged(done)
+        }
+        sidebarHideRow = pickRow(section, getString(R.string.main_sidebar_hide), getString(R.string.look_sidebar_hide_desc),
+            SidebarSettings.HIDE_CHOICES_S.map { if (it > 0) getString(R.string.main_sidebar_hide_s, it) else getString(R.string.main_sidebar_hide_never) },
+            currentHideIndex()) { i ->
+            prefs.sidebarHideSeconds = SidebarSettings.HIDE_CHOICES_S[i]
+            ExtendService.instance?.controller?.onSidebarSettingsChanged(true)
+        }
+    }
+
+    private fun isLandscape() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    private fun currentSidebarPercent(): Int {
+        val centre = if (isLandscape() && !prefs.sidebarCentreLand.isNaN()) prefs.sidebarCentreLand else prefs.sidebarCentre
+        return SidebarSettings.centreToPercent(centre).roundToInt()
+    }
+
+    private fun currentHideIndex(): Int =
+        SidebarSettings.HIDE_CHOICES_S.indexOf(SidebarSettings.hideChoice(prefs.sidebarHideSeconds)).coerceAtLeast(0)
+
+    /** 1.6.7: the handle drag (or another screen) may have moved them while this tab was away. */
+    private fun refreshSidebarRows() {
+        sidebarEdgeRow?.setSelected(if (prefs.sidebarOnRight) 1 else 0)
+        sidebarHideRow?.setSelected(currentHideIndex())
+        sidebarHeightRow?.setValue(currentSidebarPercent())
     }
 
     private fun showChoice(title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
@@ -417,7 +530,11 @@ class AppearanceFragment : Fragment() {
         return row
     }
 
-    private fun slider(
+    /** A slider row; [setValue] moves it without calling its listener. */
+    private class SliderRow(val setValue: (Int) -> Unit)
+
+    /** [onChange] gets every value from the user; done = false while a drag is still going on. */
+    private fun sliderRow(
         section: LinearLayout,
         title: String,
         summary: String,
@@ -425,8 +542,8 @@ class AppearanceFragment : Fragment() {
         max: Int,
         initial: Int,
         format: (Int) -> String,
-        reduce: (Int) -> LookSettings
-    ) {
+        onChange: (value: Int, done: Boolean) -> Unit
+    ): SliderRow {
         val box = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(10))
@@ -443,6 +560,10 @@ class AppearanceFragment : Fragment() {
         heading.addView(valueView)
         box.addView(heading)
         var trackingTouch = false
+        val showValue: (Int) -> Unit = { n ->
+            valueView.text = format(n)
+            valueView.contentDescription = getString(R.string.look_current_value, title, valueView.text)
+        }
         val control = Slider(requireContext()).apply {
             valueFrom = min.toFloat()
             valueTo = max.toFloat()
@@ -452,25 +573,45 @@ class AppearanceFragment : Fragment() {
             addOnChangeListener { _, v, fromUser ->
                 if (fromUser) {
                     val n = v.roundToInt()
-                    valueView.text = format(n)
-                    valueView.contentDescription = getString(R.string.look_current_value, title, valueView.text)
-                    look = reduce(n)
-                    updatePreview()
+                    showValue(n)
                     // A tap on the track, TalkBack or the keyboard changes the value
-                    // without ever starting a drag, so it has to save here as well.
-                    if (!trackingTouch) saveLook()
+                    // without ever starting a drag, so it counts as done as well.
+                    onChange(n, !trackingTouch)
                 }
             }
             addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
                 override fun onStartTrackingTouch(slider: Slider) { trackingTouch = true }
                 override fun onStopTrackingTouch(slider: Slider) {
                     trackingTouch = false
-                    saveLook()
+                    onChange(slider.value.roundToInt(), true)
                 }
             })
         }
         box.addView(control, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
         section.addView(box, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return SliderRow { n ->
+            if (!trackingTouch) {
+                control.value = n.coerceIn(min, max).toFloat()
+                showValue(n.coerceIn(min, max))
+            }
+        }
+    }
+
+    private fun slider(
+        section: LinearLayout,
+        title: String,
+        summary: String,
+        min: Int,
+        max: Int,
+        initial: Int,
+        format: (Int) -> String,
+        reduce: (Int) -> LookSettings
+    ) {
+        sliderRow(section, title, summary, min, max, initial, format) { n, done ->
+            look = reduce(n)
+            updatePreview()
+            if (done) saveLook()
+        }
     }
 
     // The settings screen is drawn in the phone's own theme, never in the overlay's

@@ -1,73 +1,110 @@
 package dev.grumb13.hinter.bubble
 
 /**
- * 1.6.5: the frame-rate limit Hinter asks Android's Game Mode for, per app.
- * Settings → Performance has three rows; [NO_LIMIT] (shown as "60") means
- * Hinter sets no limit, so a game keeps the speed it would have without Hinter.
+ * The frame-rate limit Hinter asks Android's Game Mode for, per app.
  *
- * - Hidden games ([hiddenFps]): apps in the bubble you are not looking at.
- * - Screen off ([screenOffFps]): hidden apps kept running with the moon (anti-sleep)
- *   while the phone screen is off. Apps without the moon sleep then anyway.
- * - When hot ([hotFps]): the app shown in the panel, from [HOT_FROM_STATUS] on.
+ * 1.6.7: Settings → Performance has one row per [Kind], each a switch with a value
+ * ([Row]). Off = no limit from Hinter; on = the value, where 60 is a real limit too
+ * (a 120 Hz phone otherwise lets a game run faster). Each app can override a row
+ * from its menu in the bubble: a value, [APP_OFF] (no limit for that app), or
+ * nothing (it follows Settings). Full screen never has a limit (the move removes it).
+ *
+ * - [Kind.HIDDEN]: apps in the bubble you are not looking at.
+ * - [Kind.SCREEN_OFF]: hidden apps kept running with the moon (anti-sleep) while the
+ *   phone screen is off. Apps without the moon sleep then anyway.
+ * - [Kind.HOT]: the app shown in the panel, from [HOT_FROM_STATUS] on.
  *
  * When several rows apply, the lowest limit wins. Pure, so it is unit-tested.
  */
 object FpsPolicy {
-    /** "60" in the settings: no limit from Hinter. */
-    const val NO_LIMIT = 60
+    /** 1.6.5/1.6.6 stored one number per row, and this one meant "no limit". */
+    const val LEGACY_NO_LIMIT = 60
 
     /** PowerManager.THERMAL_STATUS_LIGHT: hitches roughly tripled from here (17/12 log). */
     const val HOT_FROM_STATUS = 1
 
-    val HIDDEN_CHOICES = intArrayOf(60, 45, 30, 15)
-    val SCREEN_OFF_CHOICES = intArrayOf(60, 45, 30, 15)
-    val HOT_CHOICES = intArrayOf(60, 45, 30)
+    /** The value a row starts at when it is switched on for the first time (Marco, 18/12). */
+    const val FIRST_ON = 30
 
-    const val HIDDEN_DEFAULT = NO_LIMIT
-    const val SCREEN_OFF_DEFAULT = 30
-    const val HOT_DEFAULT = NO_LIMIT
+    /** A per-app choice: no limit for this app, whatever Settings say. */
+    const val APP_OFF = 0
+
+    enum class Kind(val choices: IntArray, val default: Row) {
+        HIDDEN(intArrayOf(60, 45, 30, 15), Row(true, FIRST_ON)),
+        SCREEN_OFF(intArrayOf(60, 45, 30, 15), Row(true, FIRST_ON)),
+        HOT(intArrayOf(60, 45, 30), Row(false, FIRST_ON))
+    }
+
+    /** One Performance row: switched [on], and the [fps] it limits to when on. */
+    data class Row(val on: Boolean, val fps: Int) {
+        /** The limit this row sets, or null for none. */
+        val limit: Int? get() = if (on) fps else null
+    }
 
     /** [stored] when it is one of [choices], else [default] (a corrupt or old value). */
     fun sanitize(stored: Int, choices: IntArray, default: Int): Int = if (stored in choices) stored else default
 
     /**
-     * The hidden-games value for a phone updated from 1.6.4, where the row was the
-     * on/off switch "30 fps for hidden games": on becomes 30, off (or never set) [NO_LIMIT].
+     * The row as stored. [storedOn]/[storedFps]: 1.6.7's keys, null when never set.
+     * Older phones: [legacyFps] is 1.6.5/1.6.6's number ([LEGACY_NO_LIMIT] = off, so an
+     * explicit "no limit" stays off); [legacySwitch] is 1.6.4's "30 fps for hidden games".
+     * Nothing stored at all gives [Kind.default].
      */
-    fun hiddenFromOldSwitch(oldSwitchOn: Boolean?): Int = if (oldSwitchOn == true) 30 else HIDDEN_DEFAULT
+    fun row(kind: Kind, storedOn: Boolean?, storedFps: Int?, legacyFps: Int?, legacySwitch: Boolean?): Row = when {
+        storedOn != null -> Row(storedOn, sanitize(storedFps ?: FIRST_ON, kind.choices, FIRST_ON))
+        legacyFps != null ->
+            if (legacyFps in kind.choices && legacyFps < LEGACY_NO_LIMIT) Row(true, legacyFps) else Row(false, FIRST_ON)
+        legacySwitch != null -> Row(legacySwitch, FIRST_ON)
+        else -> kind.default
+    }
 
-    /** True when any row sets a limit, so a cap may be queued for some app. */
-    fun anyLimit(hiddenFps: Int, screenOffFps: Int, hotFps: Int): Boolean =
-        hiddenFps < NO_LIMIT || screenOffFps < NO_LIMIT || hotFps < NO_LIMIT
+    /** A stored per-app choice when valid for [kind] ([APP_OFF] or one of its values), else null (follow Settings). */
+    fun sanitizeApp(kind: Kind, stored: Int?): Int? = stored?.takeIf { it == APP_OFF || it in kind.choices }
+
+    /** The limit for one app: its own choice [app] (null = none) over the Settings [global] row. */
+    fun appLimit(global: Row, app: Int?): Int? = when (app) {
+        null -> global.limit
+        APP_OFF -> null
+        else -> app
+    }
 
     /**
-     * The limit for one app, or null for none.
+     * The limit for one app, or null for none. The limits are what [appLimit] gives.
      * [shown]: the app is in the open panel. [phoneOff]: the phone screen is off.
      * [awake]: the app has the moon. [thermalStatus]: PowerManager's current status (-1 = unknown).
      */
     fun target(
         shown: Boolean,
-        hiddenFps: Int,
-        screenOffFps: Int,
-        hotFps: Int,
+        hidden: Int?,
+        screenOff: Int?,
+        hot: Int?,
         phoneOff: Boolean,
         awake: Boolean,
         thermalStatus: Int
     ): Int? {
-        var limit = NO_LIMIT
-        if (shown) {
-            if (thermalStatus >= HOT_FROM_STATUS) limit = minOf(limit, hotFps)
-        } else {
-            limit = minOf(limit, hiddenFps)
-            if (phoneOff && awake) limit = minOf(limit, screenOffFps)
+        var limit: Int? = null
+        fun lower(x: Int?) {
+            if (x != null) limit = limit?.let { minOf(it, x) } ?: x
         }
-        return if (limit < NO_LIMIT) limit else null
+        if (shown) {
+            if (thermalStatus >= HOT_FROM_STATUS) lower(hot)
+        } else {
+            lower(hidden)
+            if (phoneOff && awake) lower(screenOff)
+        }
+        return limit
     }
 
     /** Which row set [target]'s answer, for the log. */
-    fun reason(shown: Boolean, phoneOff: Boolean, awake: Boolean, hiddenFps: Int, screenOffFps: Int): String = when {
+    fun reason(shown: Boolean, phoneOff: Boolean, awake: Boolean, hidden: Int?, screenOff: Int?): String = when {
         shown -> "the phone is hot"
-        phoneOff && awake && screenOffFps < hiddenFps -> "screen off"
+        phoneOff && awake && screenOff != null && (hidden == null || screenOff < hidden) -> "screen off"
         else -> "hidden"
     }
+
+    /** True when the screen-off limit makes [target] lower for a moon app than the hidden one. */
+    fun screenOffLowers(hidden: Int?, screenOff: Int?): Boolean = screenOff != null && (hidden == null || screenOff < hidden)
+
+    /** "30 fps" or "off", for the log. */
+    fun describe(limit: Int?): String = if (limit == null) "off" else "$limit fps"
 }
