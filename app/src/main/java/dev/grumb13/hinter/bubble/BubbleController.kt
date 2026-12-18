@@ -137,6 +137,8 @@ class BubbleController(
             // Lab 8c: nothing to show with the phone screen off or 0 apps - rests until active.
             if (isShutDown || !running || displayMonitor.phoneOff || registry.isEmpty) return
             refreshRings(sampleFps = true)
+            // 1.6.6: the safety net for Android's bar over the shown app (every 2 s, panel open only).
+            sweepBars()
             scheduleRingTick()
         }
     }
@@ -737,7 +739,7 @@ class BubbleController(
         // 1.6.5: full speed when shown, unless "When the phone is hot" applies.
         cancelPendingFpsCap(key)
         applyFpsLimit(key, shown = true)
-        hidePowerKeyBar(key)
+        hideBarsOnShow(key)
         main.removeCallbacks(barHide)
         expanded.setAwake(prefs.isAwake(key))
         expanded.showApp(s, prefs.appPanelSize(key))
@@ -1035,8 +1037,12 @@ class BubbleController(
         }
     }
 
-    override fun onPanelTouch(key: String, event: MotionEvent) =
+    override fun onPanelTouch(key: String, event: MotionEvent) {
+        // Read before the injector takes (and recycles) the event.
+        val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
         touchInjector.onPanelTouch(key, event)
+        if (ended) scheduleBarSweep()
+    }
 
     /** Frame pacing of the panel for one showing of [key] (logged when it closes). */
     override fun onPanelStats(key: String, summary: String) =
@@ -1899,18 +1905,52 @@ class BubbleController(
      * moment later (it can come with the app's next layout). Hiding does nothing when
      * no bar shows (InsetsPolicy.java:294-297).
      */
-    private fun hidePowerKeyBar(key: String) {
+    private fun hideBarsOnShow(key: String) {
         val id = core?.virtualDisplayIds?.get(key) ?: return
-        if (!powerKeyBarDisplays.remove(id)) return
-        POWER_KEY_BAR_HIDE_MS.forEachIndexed { i, delay ->
+        val afterPowerKey = powerKeyBarDisplays.remove(id)
+        // 1.6.6: Marco wants Android's bar never to show in the bubble, and it also came
+        // without the power key (17/12 20:15 and 20:48, ShowingTransientControlTarget).
+        // So every showing hides it, not only the first one after the screen came on.
+        if (shouldHideSystemDecors(key)) return
+        BAR_HIDE_ON_SHOW_MS.forEachIndexed { i, delay ->
             main.postDelayed({
                 if (isShutDown || core?.virtualDisplayIds?.get(key) != id) return@postDelayed
-                hideTransientBarsOn(id, key, if (i == 0) "power key: the screen came on" else null)
+                hideTransientBarsOn(id, key, if (i == 0 && afterPowerKey) "power key: the screen came on" else null)
             }, delay)
         }
     }
 
-    /** Hides transient bars on display [id] on [shellIo]; logs when [why] is set or it failed. */
+    /** 1.6.6: a touch in the panel ended; Android may have shown its bar for it (a swipe from the edge). */
+    private var barSweepPending = false
+    private val barSweep = Runnable {
+        barSweepPending = false
+        sweepBars()
+    }
+
+    /** At most one sweep per [BAR_SWEEP_AFTER_TOUCH_MS], however fast the taps come. */
+    private fun scheduleBarSweep() {
+        if (barSweepPending || isShutDown) return
+        barSweepPending = true
+        main.postDelayed(barSweep, BAR_SWEEP_AFTER_TOUCH_MS)
+    }
+
+    /**
+     * 1.6.6: hides Android's bar over the app the open panel shows. Cheap: Android does
+     * nothing when no bar shows (InsetsPolicy.java:294-297), and it only runs while the
+     * panel is open (touch ends, the 2 s ring look), never while collapsed or screen off.
+     */
+    private fun sweepBars() {
+        if (isShutDown || !running || !expanded.isShowing || expanded.isHiding || expanded.inBar || pickerOpen) return
+        val key = shownKey ?: return
+        if (shouldHideSystemDecors(key)) return
+        val id = core?.virtualDisplayIds?.get(key) ?: return
+        hideTransientBarsOn(id, key, null)
+    }
+
+    /** Displays whose failed bar hide was logged already (main thread), so a sweep never floods the log. */
+    private val barHideFailLogged = HashSet<Int>()
+
+    /** Hides transient bars on display [id] on [shellIo]; logs when [why] is set, or the first failure per display. */
     private fun hideTransientBarsOn(id: Int, key: String, why: String?) {
         runShell {
             val r = try {
@@ -1918,7 +1958,11 @@ class BubbleController(
             } catch (e: Exception) {
                 "Error: ${e.javaClass.simpleName}: ${e.message}"
             }
-            if (why != null || r != "ok") main.post { log("bottom bar on display $id ($key): hide Android's temporary bar (${why ?: "again"}): $r") }
+            if (why == null && r == "ok") return@runShell
+            main.post {
+                if (why == null && !barHideFailLogged.add(id)) return@post
+                log("bottom bar on display $id ($key): hide Android's temporary bar (${why ?: "again"}): $r")
+            }
         }
     }
 
@@ -2037,7 +2081,9 @@ class BubbleController(
         /** 1.6.3: at most one Taskbar check per display this often. */
         const val BOTTOM_BAR_CHECK_EVERY_MS = 60_000L
 
-        /** 1.6.5 (78): after the panel shows an app, when the power-key bar is hidden. */
-        val POWER_KEY_BAR_HIDE_MS = longArrayOf(250L, 2000L)
+        /** 1.6.6: after the panel shows an app, when Android's bar is hidden (1.6.5: only after the power key). */
+        val BAR_HIDE_ON_SHOW_MS = longArrayOf(250L, 2000L)
+        /** 1.6.6: a touch in the panel ended - Android's bar is hidden this long after it. */
+        const val BAR_SWEEP_AFTER_TOUCH_MS = 400L
     }
 }
