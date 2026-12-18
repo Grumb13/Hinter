@@ -734,6 +734,19 @@ class ExpandedWindow(
         card.alpha = 0f; bubbleFrame.alpha = 0f; manageBar.alpha = 0f
     }
 
+    /**
+     * 1.6.6: a row drag ended in the drop target and the panel stays open (Settings:
+     * show the next app). The card, its frame and the bar under it, faded out for the
+     * drag ([beginRowDrag]), come back. [barOnly]: a running transition owns the card.
+     */
+    fun restoreAfterRowDrop(barOnly: Boolean = false) {
+        if (!isShowing || hiding || inBar) return
+        manageBar.animate().alpha(1f).setDuration(look.anim.durationMillis(120L)).start()
+        if (barOnly) return
+        card.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
+        bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
+    }
+
     // ---- Lab 9: the look -------------------------------------------------------
 
     /**

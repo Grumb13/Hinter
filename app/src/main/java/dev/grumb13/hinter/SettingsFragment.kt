@@ -78,6 +78,21 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             ExtendService.instance?.controller?.onTapPositionLoggingChanged(checked)
         }
         refreshSidebar(root)
+        refreshDragAway(root)
+    }
+
+    /** 1.6.6: what the panel does when an app goes to the background (default: it closes). */
+    private fun refreshDragAway(root: View) {
+        val group = root.findViewById<MaterialButtonToggleGroup>(R.id.dragAwayGroup)
+        group.clearOnButtonCheckedListeners()
+        group.check(if (prefs.dragAwayShowsNext) R.id.dragAwayNext else R.id.dragAwayClose)
+        group.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            val next = id == R.id.dragAwayNext
+            if (next == prefs.dragAwayShowsNext) return@addOnButtonCheckedListener
+            prefs.dragAwayShowsNext = next
+            ExtendService.instance?.controller?.onPanelSettingsChanged()
+        }
     }
 
     /**

@@ -38,6 +38,8 @@ internal class FullScreenHandoff(
     private val showHandlePopped: () -> Unit,
     private val updateCount: () -> Unit,
     private val collapse: () -> Unit,
+    /** 1.6.6: an app left the open panel for the background: [key], and whether the panel showed it. */
+    private val afterBackgroundMove: (key: String, wasShown: Boolean) -> Unit,
     private val runIo: (() -> Unit) -> Boolean,
     private val log: (String) -> Unit,
     private val toast: (String) -> Unit
@@ -205,7 +207,8 @@ internal class FullScreenHandoff(
         val s = registry.get(key) ?: return
         val c = core() ?: return
         log("$key -> full screen${if (foreground) ", in front" else ""}${if (zoomed) " (under the full-size panel)" else ""}")
-        if (shownKey() == key) {
+        val wasShown = shownKey() == key
+        if (wasShown) {
             endGesture("the app went to full screen")
             parkForMove(key)
         }
@@ -259,7 +262,9 @@ internal class FullScreenHandoff(
         pendingMoves += task
         main.postDelayed(task, if (foreground) 0L else 500L)
         updateCount()
-        if (!zoomed && isExpandedShowing()) collapse()
+        if (!zoomed && isExpandedShowing()) {
+            if (foreground) collapse() else afterBackgroundMove(key, wasShown)
+        }
     }
 
     private fun startFullHandoff(): Int {

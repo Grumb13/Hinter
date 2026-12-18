@@ -40,6 +40,11 @@
     <string name="main_perf_foot">Frames per second. 60 = no limit from Hinter. Uses Android\'s Game Mode, so apps that are not games keep full speed. The Logs show the real frame rate.</string>
     <string name="main_fps_limit_unsupported">Requires Android 13 or higher (Android Game Mode).</string>
     <string name="main_display_title">Display</string>
+    <string name="main_panel_title">Panel</string>
+    <string name="main_drag_away">When an app goes to the background</string>
+    <string name="main_drag_away_desc">Dragged to the bottom, or Hide, while other apps are in the bubble.</string>
+    <string name="main_drag_away_close">Close the panel</string>
+    <string name="main_drag_away_next">Show the next app</string>
     <string name="main_hide_system_bar">Hide system bar in apps</string>
     <string name="main_hide_system_bar_desc">Hides Android\'s bottom taskbar and extra status bar in regular apps. Games keep system decorations for smooth 60 fps. Applies to newly opened apps.</string>
     <!-- Units and short size labels used in settings and the overlay menus. -->

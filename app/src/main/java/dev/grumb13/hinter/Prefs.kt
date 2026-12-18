@@ -84,6 +84,16 @@ class Prefs(val context: Context) {
             prefs.edit { putBoolean("measureHitches", value) }
         }
 
+    /**
+     * 1.6.6: an app sent to the background from the open panel (dragged to the bottom, or
+     * Hide) - false: the panel closes (as before); true: another app in the bubble takes it.
+     */
+    var dragAwayShowsNext: Boolean
+        get() = prefs.getBoolean("dragAwayShowsNext", false)
+        set(value) {
+            prefs.edit { putBoolean("dragAwayShowsNext", value) }
+        }
+
     /** Hide Android's secondary-display taskbar and extra status bar in non-game apps. On by default. */
     var hideNonGameSystemBar: Boolean
         get() = prefs.getBoolean("hideNonGameSystemBar", true)

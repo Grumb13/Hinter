@@ -319,6 +319,7 @@ class BubbleController(
         },
         updateCount = ::updateCount,
         collapse = ::collapse,
+        afterBackgroundMove = ::afterBackgroundMove,
         runIo = ::runIo,
         log = ::log,
         toast = ::toast
@@ -710,6 +711,11 @@ class BubbleController(
                 )
             )
         }
+    }
+
+    /** 1.6.6: Settings → Panel changed (read where it is used; only logged here). */
+    fun onPanelSettingsChanged() {
+        log("panel settings: an app going to the background ${if (prefs.dragAwayShowsNext) "shows the next app" else "closes the panel"}")
     }
 
     /** Lab 9: apply appearance changes from Settings immediately, without rebuilding the bubble. */
@@ -1422,6 +1428,32 @@ class BubbleController(
             val next = registry.mostRecent()
             if (next == null) collapse() else select(next.pkg, checkAlive = false)
         }
+    }
+
+    /**
+     * 1.6.6: [key] left the open panel for the background (dragged to the bottom, or Hide).
+     * As before the panel closes, unless Settings asks for the next app: then the app the
+     * panel showed fades out like a closed one and the next fades in (an app dragged from
+     * the bar while another was shown just leaves the row).
+     */
+    private fun afterBackgroundMove(key: String, wasShown: Boolean) {
+        val next = registry.mostRecent()
+        if (!prefs.dragAwayShowsNext || next == null || expanded.isHiding) {
+            collapse()
+            return
+        }
+        if (!wasShown) {
+            expanded.setRow(registry.ordered(), animate = true)
+            expanded.restoreAfterRowDrop()
+            log("$key went to the background - the panel stays")
+            return
+        }
+        log("$key went to the background - ${next.pkg} takes the panel")
+        // A drag faded the bar under the card out; the close-out brings back only the card.
+        if (expanded.closeOut(key) { afterCloseOut(key); expanded.restoreAfterRowDrop(barOnly = true) }) return
+        expanded.setRow(registry.ordered())
+        select(next.pkg, checkAlive = false)
+        expanded.restoreAfterRowDrop()
     }
 
     /** Lab 2: the closed app's card is gone; the row closes up and the next app fades in. */
