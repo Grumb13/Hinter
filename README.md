@@ -22,7 +22,7 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 - **Edge Sidebar & Floating Panels** — Swipe inward from your chosen screen edge to open running apps or launch new ones without leaving what you are doing. Hold and drag to reposition the handle.
 - **Liquid Drop & Iris Reveal Animations** — Fluid droplet morphing directly from/into the sidebar icon, with circular iris transitions when switching between open apps.
 - **Anti-Sleep Mode** — Keep individual apps or games alive on their own virtual display even when your phone screen turns off, without keeping your main screen awake.
-- **Performance Settings (Android 13+)** — Frame-rate limits through Android Game Mode, for apps that declare themselves as games: hidden games (60 = no limit by default, or 45 / 30 / 15), games kept running with the screen off (30 by default), and the game you watch when the phone is hot (no limit by default, or 45 / 30). Full speed returns the instant a limit no longer applies.
+- **Performance Settings (Android 13+)** — Frame-rate limits through Android Game Mode, for apps that declare themselves as games. Each one is a switch with a value: hidden games (on at 30 by default; 60 / 45 / 30 / 15), games kept running with the screen off (on at 30 by default; 60 / 45 / 30 / 15), and the game you watch when the phone is hot (off by default; 60 / 45 / 30). Every app can override them from its own menu in the bubble. Full screen never has a limit, and full speed returns the instant a limit no longer applies.
 - **Clean Non-Game Windows** — Optionally hides Android's secondary-display taskbar and extra status bar in regular apps while preserving full 60+ fps pacing for games.
 - **Instant Full-Screen Handoff** — Move a running app seamlessly between Hinter and your main screen (foreground or background) without losing state.
 - **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
@@ -46,7 +46,7 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 
 1. Install and start **[Shizuku](https://shizuku.rikka.app/)**.
 2. Download the latest `Hinter-v*.apk` from **[GitHub Releases](https://github.com/Grumb13/Hinter/releases)**. Each release also lists a `.sha256` checksum.
-3. Open **Hinter**, grant Shizuku + overlay permissions, and toggle **Show bubble** on.
+3. Open **Hinter**, grant Shizuku + overlay permissions, and tap the round power button on the Status screen.
 4. Swipe inward from the edge handle to add your first app.
 
 *Tip: You can track automatic updates from GitHub Releases using **[Obtainium](https://github.com/ImranR98/Obtainium)** or **ShizuStore**.*
