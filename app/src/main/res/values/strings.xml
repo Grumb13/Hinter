@@ -7,6 +7,12 @@
 
     <!-- Main screen -->
     <string name="main_setup_title">Setup</string>
+    <string name="main_running_title">In the bubble now</string>
+    <string name="main_running_fps">%1$d fps</string>
+    <string name="main_running_fps_unknown">– fps</string>
+    <string name="main_running_fps_unknown_desc">not measured yet</string>
+    <string name="main_running_limit">Limit %1$d fps</string>
+    <string name="main_running_limit_on">Frame-rate limit on</string>
     <string name="main_shizuku_running">Shizuku is running</string>
     <string name="main_shizuku_permission">Shizuku permission</string>
     <string name="main_overlay_permission">Draw over other apps</string>

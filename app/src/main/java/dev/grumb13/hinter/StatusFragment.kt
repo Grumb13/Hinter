@@ -3,11 +3,17 @@ package dev.grumb13.hinter
 import android.content.Intent
 import android.animation.ValueAnimator
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -19,6 +25,7 @@ import dev.grumb13.hinter.Utils.Companion.isShizukuAllowed
 import dev.grumb13.hinter.Utils.Companion.isShizukuSetup
 import dev.grumb13.hinter.Utils.Companion.miuiRequirements
 import dev.grumb13.hinter.bubble.AnimSpeed
+import dev.grumb13.hinter.bubble.StatusApp
 import dev.grumb13.hinter.services.BubbleSwitch
 import dev.grumb13.hinter.services.ExtendService
 import rikka.shizuku.Shizuku
@@ -32,6 +39,10 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     private var turnOffDialog: androidx.appcompat.app.AlertDialog? = null
     /** 1.6.7: the setup rows while everything is ready are folded into one line until tapped. */
     private var setupOpen = false
+    /** 1.6.9: what the "In the bubble now" rows show; equal = not rebuilt. */
+    private var runningShown: List<List<Any?>>? = null
+    /** 1.6.9: the bubble calls this after each ring look (every 10 s), while this tab is on screen. */
+    private val statusListener: () -> Unit = { if (isResumed && view != null) refresh() }
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
         if (result == PackageManager.PERMISSION_GRANTED) main.post {
@@ -48,6 +59,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
 
     override fun onPause() {
         stopPolling()
+        ExtendService.instance?.controller?.let { if (it.onStatusChanged === statusListener) it.onStatusChanged = null }
         super.onPause()
     }
 
@@ -149,6 +161,9 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         orb.isOn = on
         orb.animate = prefs.look.anim != AnimSpeed.OFF && ValueAnimator.areAnimatorsEnabled()
         orb.dots = if (on) ExtendService.instance?.controller?.statusDots().orEmpty() else emptyList()
+        val controller = if (on) ExtendService.instance?.controller else null
+        if (isResumed) controller?.onStatusChanged = statusListener
+        renderRunning(root, controller?.statusApps().orEmpty())
         root.findViewById<TextView>(R.id.bubbleHeadline)
             .setText(if (on) R.string.main_hero_on else R.string.main_hero_off)
         // Only while on (apps running, starting): off and "finish the setup" are said by the lines around it.
@@ -165,6 +180,83 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     }
 
     /** 1.6.7: all three ready = one line ("All set"), the rows on a tap; anything missing shows the rows. */
+    /** 1.6.9: "In the bubble now" - one row per app with what it draws now; gone while off or empty. */
+    private fun renderRunning(root: View, apps: List<StatusApp>) {
+        root.findViewById<View>(R.id.runningGroup).visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        val shown = apps.map { it.shown }
+        if (shown == runningShown) return
+        runningShown = shown
+        val list = root.findViewById<LinearLayout>(R.id.runningList)
+        list.removeAllViews()
+        apps.forEach { list.addView(runningRow(it)) }
+    }
+
+    private fun runningRow(app: StatusApp): View {
+        val ctx = requireContext()
+        val density = resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).toInt()
+        val colors = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary, android.R.attr.textColorSecondary))
+        val primary = colors.getColorStateList(0)
+        val secondary = colors.getColorStateList(1)
+        colors.recycle()
+        // Green ring = runs freely, amber = a frame-rate limit holds it (the orb's dot colours).
+        val accent = ContextCompat.getColor(ctx, if (app.capped) R.color.status_capped else R.color.live)
+        val fpsText = app.fps?.let { getString(R.string.main_running_fps, it) } ?: getString(R.string.main_running_fps_unknown)
+        val limitText = when {
+            app.limit != null -> getString(R.string.main_running_limit, app.limit)
+            app.capped -> getString(R.string.main_running_limit_on)
+            else -> null
+        }
+        val ring = FrameLayout(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setStroke(px(2), accent)
+            }
+            addView(ImageView(ctx).apply { setImageDrawable(app.icon) }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
+        }
+        val texts = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(ctx).apply {
+                text = app.label
+                textSize = 15f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                primary?.let { setTextColor(it) }
+            })
+            if (limitText != null) addView(TextView(ctx).apply {
+                text = limitText
+                textSize = 12f
+                secondary?.let { setTextColor(it) }
+            })
+        }
+        val fps = TextView(ctx).apply {
+            text = fpsText
+            textSize = 15f
+            fontFeatureSettings = "tnum"
+            primary?.let { setTextColor(it) }
+        }
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(52)
+            setPadding(0, px(6), 0, px(6))
+            addView(ring, LinearLayout.LayoutParams(px(34), px(34)))
+            addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(12) })
+            addView(fps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = px(8) })
+            // TalkBack reads the row as one line: "Souls, 30 fps, Limit 30 fps".
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            isScreenReaderFocusable = true
+            contentDescription = listOfNotNull(
+                app.label,
+                if (app.fps != null) fpsText else getString(R.string.main_running_fps_unknown_desc),
+                limitText,
+            ).joinToString(", ")
+            ring.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            texts.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            fps.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+    }
+
     private fun refreshSetupFold(root: View, allReady: Boolean) {
         val summary = root.findViewById<View>(R.id.setupSummary)
         val rows = root.findViewById<View>(R.id.setupRows)

@@ -136,6 +136,12 @@ class BubbleController(
     private var rings: Map<String, RingState> = emptyMap()
     /** The last sampled reader fps per app; a UI-driven pass reuses it (see [refreshRings]). */
     private var lastFps: Map<String, Double?> = emptyMap()
+    // 1.6.9: what each app draws now for the Status card - the panel's rate for the shown app,
+    // the keep-alive reader's for the others. Written only on the 10 s ring look.
+    private var statusFps: Map<String, Double?> = emptyMap()
+
+    /** 1.6.9: the Status tab listens while it is on screen; called after every ring pass (no timer of its own). */
+    var onStatusChanged: (() -> Unit)? = null
     private val ringTick = object : Runnable {
         override fun run() {
             // Lab 8c: nothing to show with the phone screen off or 0 apps - rests until active.
@@ -1018,6 +1024,11 @@ class BubbleController(
 
     /** 1.6.7: one entry per app in the bubble for the Status orb; true = it has a frame-rate limit now. */
     fun statusDots(): List<Boolean> = if (isShutDown) emptyList() else registry.ordered().map { fpsLimiter.isCapped(it.pkg) }
+
+    /** 1.6.9: one row per app in the bubble for the Status card "In the bubble now". */
+    fun statusApps(): List<StatusApp> = if (isShutDown) emptyList() else registry.ordered().map { s ->
+        StatusApp(s.pkg, s.label, s.icon, StatusApp.roundFps(statusFps[s.pkg]), fpsLimiter.isCapped(s.pkg), fpsLimiter.limitOf(s.pkg))
+    }
 
     /** 1.6.7: [pkg]'s own choices changed in its menu: it gets its new limit now. */
     fun onAppFpsChanged(pkg: String) {
@@ -1999,6 +2010,7 @@ class BubbleController(
         val now = SystemClock.uptimeMillis()
         val sessions = registry.ordered()
         val sampled = HashMap<String, Double?>()
+        val statusSampled = HashMap<String, Double?>()
         rings = sessions.associate { s ->
             val id = c?.virtualDisplayIds?.get(s.pkg)
             val shown = showing && s.pkg == shownKey
@@ -2018,13 +2030,17 @@ class BubbleController(
             if (sampleFps) {
                 displayMonitor.watchStall(s, id, state, rate, now)
                 sampled[s.pkg] = readerFps
+                statusSampled[s.pkg] = if (shown) rate?.first else readerFps
             }
             val hz = info?.refreshRate ?: 60f
             s.pkg to SidebarRing.of(
                 shown, state, fps, fpsLimiter.isCapped(s.pkg), hz, prefs.isAwake(s.pkg), displayMonitor.isStalled(s.pkg)
             )
         }
-        if (sampleFps) lastFps = sampled
+        if (sampleFps) {
+            lastFps = sampled
+            statusFps = statusSampled
+        }
         if (expanded.isShowing) {
             expanded.setRings(rings)
             expanded.setRestartVisible(showing && shownKey?.let { displayMonitor.isStalled(it) } == true)
@@ -2035,6 +2051,7 @@ class BubbleController(
             stripeAppColors[s.pkg]
         } else List(sessions.size) { null }
         handle.setStripes(LookRules.stripes(sessions.map { rings[it.pkg] }, appColors, look, palette))
+        onStatusChanged?.invoke()
     }
 
     override fun onRestartTap() {
