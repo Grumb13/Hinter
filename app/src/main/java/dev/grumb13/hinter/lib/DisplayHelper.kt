@@ -45,6 +45,9 @@ class DisplayHelper {
 
         fun creationReport(displayId: Int): String? = creationReports[displayId]
 
+        /** The ids of the virtual (bubble) displays this process holds now. */
+        fun activeDisplayIds(): Set<Int> = activeDisplays.keys.toSet()
+
         private fun releaseQuietly(surface: Surface?) {
             if (surface == null) return
             try {

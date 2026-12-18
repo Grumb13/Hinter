@@ -106,7 +106,10 @@ class RootService() : IRootService.Stub() {
         }
     }
 
-    override fun launchAppOnDisplay(packageName: String, displayId: Int): String {
+    override fun launchAppOnDisplay(packageName: String, displayId: Int): String =
+        launchAppOnDisplayNow(packageName, displayId).also { recentsSoon(RECENTS_AFTER_LAUNCH_MS) }
+
+    private fun launchAppOnDisplayNow(packageName: String, displayId: Int): String {
         val ctx = requireCtx()
         val cmpNm = ActivityHelper.getLauncherActivityComponentName(ctx, packageName)
             ?: return "Error: No launcher activity found for package $packageName"
@@ -156,7 +159,10 @@ class RootService() : IRootService.Stub() {
         return if (notes.isEmpty()) r else "$r (${notes.joinToString("; ")})"
     }
 
-    override fun moveToMainScreenInBackground(packageName: String, displayId: Int): String {
+    override fun moveToMainScreenInBackground(packageName: String, displayId: Int): String =
+        moveToMainScreenInBackgroundNow(packageName, displayId).also { recentsSoon(RECENTS_AFTER_MOVE_MS) }
+
+    private fun moveToMainScreenInBackgroundNow(packageName: String, displayId: Int): String {
         return try {
             // What the user sees on the main screen now goes back in front once
             // Android has put the app there (it lands in front of everything).
@@ -186,7 +192,10 @@ class RootService() : IRootService.Stub() {
         }
     }
 
-    override fun moveToMainScreenInFront(packageName: String, displayId: Int): String {
+    override fun moveToMainScreenInFront(packageName: String, displayId: Int): String =
+        moveToMainScreenInFrontNow(packageName, displayId).also { recentsSoon(RECENTS_AFTER_MOVE_MS) }
+
+    private fun moveToMainScreenInFrontNow(packageName: String, displayId: Int): String {
         return try {
             // The app goes to the front of the main screen the way Recents does
             // it; only then is the (now empty) display released, so Android's
@@ -212,7 +221,10 @@ class RootService() : IRootService.Stub() {
         }
     }
 
-    override fun releaseEmptyDisplay(displayId: Int): String {
+    override fun releaseEmptyDisplay(displayId: Int): String =
+        releaseEmptyDisplayNow(displayId).also { recentsSoon(RECENTS_AFTER_MOVE_MS) }
+
+    private fun releaseEmptyDisplayNow(displayId: Int): String {
         return try {
             // Lab 8b: a plain release runs SystemUI's display-disconnect
             // handling, which moves every task its (possibly stale) list still
@@ -252,7 +264,8 @@ class RootService() : IRootService.Stub() {
     }
 
     override fun describeDisplayWindows(displayId: Int): String {
-        val created = DisplayHelper.creationReport(displayId)?.let { "$it | " } ?: ""
+        val created = (DisplayHelper.creationReport(displayId)?.let { "$it | " } ?: "") +
+            "${RecentsExclusion.lastLog} | "
         return try {
             created + ActivityHelper.describeDisplayWindows(displayId)
         } catch (e: Exception) {
@@ -288,6 +301,7 @@ class RootService() : IRootService.Stub() {
     override fun exitTasks(packageName: String): String {
         try {
             ActivityHelper.removePackageTask(requireCtx(), packageName)
+            recentsSoon(RECENTS_AFTER_MOVE_MS)
             return "success"
         } catch (e: Exception) {
             return "Error: ${e.message}"
@@ -334,10 +348,11 @@ class RootService() : IRootService.Stub() {
 
     override fun destroyVirtualDisplay(displayId: Int) {
         DisplayHelper.destroyVirtualDisplay(displayId)
+        recentsSoon(RECENTS_AFTER_MOVE_MS)
     }
 
     override fun destroyAllVirtualDisplays(): Int {
-        return DisplayHelper.destroyAllVirtualDisplays()
+        return DisplayHelper.destroyAllVirtualDisplays().also { recentsSoon(RECENTS_AFTER_MOVE_MS) }
     }
 
     override fun cleanupStaleRootProcesses(): String {
@@ -349,11 +364,41 @@ class RootService() : IRootService.Stub() {
     }
 
     override fun getTopAppOnDisplay(displayId: Int): String? {
+        val top = topAppOnDisplayNow(displayId)
+        // An app that opened another app (or a new task) inside the bubble:
+        // Recents is synced only when the top app of a display changes.
+        val key = top.orEmpty()
+        if (lastTopByDisplay.put(displayId, key) != key) recentsSoon(RECENTS_NOW_MS)
+        return top
+    }
+
+    private fun topAppOnDisplayNow(displayId: Int): String? {
         context?.let { ctx ->
             val res = ActivityHelper.topAppOnDisplayResult(ctx, displayId)
             if (res.readable) return res.pkg
         }
         return parseTopAppOnDisplay(runCommand("dumpsys activity activities"), displayId)
+    }
+
+    // ---- Recents (RecentsExclusion) -------------------------------------------
+    // Apps in a bubble stay out of the main screen's Recents (Samsung lists
+    // every display there). Synced after each move in or out, again after the
+    // delays (tasks settle asynchronously, a cold start takes a while), and when
+    // a display's top app changes: no polling of its own.
+
+    private val lastTopByDisplay = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+    private fun recentsSoon(delaysMs: LongArray) {
+        val ctx = context ?: return
+        for (d in delaysMs) {
+            try {
+                watchdog.schedule(
+                    { RecentsExclusion.sync(ctx, DisplayHelper.activeDisplayIds()) },
+                    d, TimeUnit.MILLISECONDS,
+                )
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun updateVirtualDisplaySurfaceChecked(displayId: Int, surface: Surface): Boolean =
@@ -429,6 +474,7 @@ class RootService() : IRootService.Stub() {
             -1
         }
         cleanupTracker.clear()
+        recentsSoon(RECENTS_AFTER_MOVE_MS)
         val report = "the app stopped without turning the bubble off; ${CLIENT_GRACE_SEC} s later this undid " +
             "${commands.size} wake lock / fps cap command(s)${if (failed > 0) " ($failed failed)" else ""} " +
             "and released ${if (displays < 0) "no" else displays} virtual display(s) (their apps moved to the main screen)"
@@ -441,6 +487,9 @@ class RootService() : IRootService.Stub() {
         private const val COMMAND_TIMEOUT_SEC = 30L
         /** How long a dead app gets to come back before the watchdog cleans up after it. */
         private const val CLIENT_GRACE_SEC = 10L
+        private val RECENTS_NOW_MS = longArrayOf(0L)
+        private val RECENTS_AFTER_LAUNCH_MS = longArrayOf(0L, 400L, 1_500L, 4_000L)
+        private val RECENTS_AFTER_MOVE_MS = longArrayOf(0L, 500L, 2_000L)
         private val DISPLAY_REGEX = Regex("Display #(\\d+)")
         private val RESUMED_PKG_REGEX = Regex("u\\d+ ([a-zA-Z0-9._]+)/")
 
