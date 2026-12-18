@@ -96,7 +96,7 @@
     <string name="dock_label_full">Full</string>
     <string name="dock_label_hide">Hide</string>
     <string name="dock_label_awake">Awake</string>
-    <string name="dock_label_shot">Shot</string>
+    <string name="dock_label_shot">Capture</string>
     <string name="dock_label_app">App</string>
     <string name="bubble_app_menu">Settings for this app</string>
     <string name="app_menu_only_this">Only for this app</string>
