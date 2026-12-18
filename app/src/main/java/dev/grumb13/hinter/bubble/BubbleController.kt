@@ -122,6 +122,8 @@ class BubbleController(
     // 8b: how long is a setting, "never" included).
     private var barHideSeconds = 0
     private val barHide = Runnable {
+        // 1.6.7: not while an app's menu is open on the bar; its next touch arms the timer again.
+        if (expanded.isAppMenuOpen) return@Runnable
         if (expanded.isShowing && expanded.inBar && !fullScreenHandoff.isBusy) {
             log("bar hidden after $barHideSeconds s without a touch")
             collapse()
@@ -607,6 +609,7 @@ class BubbleController(
         expanded.alignRight = handle.onRight
         expanded.anchorY = handle.centreY()
         expanded.setRow(registry.ordered())
+        refreshOwnChoices()
         refreshRings()
         // The bar grows out of the handle, which stays a moment under it
         // (the expanded window is on top and takes every touch meanwhile).
@@ -1157,6 +1160,7 @@ class BubbleController(
                 fullScreenHandoff.markSuperseded(s.pkg)
                 registry.add(s)
                 expanded.setRow(registry.ordered())
+                refreshOwnChoices()
                 updateCount()
                 // Lab7: the curtain goes once the app shows in its panel, behind
                 // the still-closed cover; only then does the card settle.
@@ -1443,6 +1447,7 @@ class BubbleController(
                 return
             }
             expanded.setRow(registry.ordered())
+            refreshOwnChoices()
             val next = registry.mostRecent()
             if (next == null) collapse() else select(next.pkg, checkAlive = false)
         }
@@ -1462,6 +1467,7 @@ class BubbleController(
         }
         if (!wasShown) {
             expanded.setRow(registry.ordered(), animate = true)
+            refreshOwnChoices()
             expanded.restoreAfterRowDrop()
             log("$key went to the background - the panel stays")
             return
@@ -1470,6 +1476,7 @@ class BubbleController(
         // A drag faded the bar under the card out; the close-out brings back only the card.
         if (expanded.closeOut(key) { afterCloseOut(key); expanded.restoreAfterRowDrop(barOnly = true) }) return
         expanded.setRow(registry.ordered())
+        refreshOwnChoices()
         select(next.pkg, checkAlive = false)
         expanded.restoreAfterRowDrop()
     }
@@ -1479,6 +1486,7 @@ class BubbleController(
         if (!expanded.isShowing || expanded.isHiding) return
         val next = registry.mostRecent()
         expanded.setRow(registry.ordered(), animate = next != null)
+        refreshOwnChoices()
         if (next == null) {
             collapse()
             return
@@ -1769,12 +1777,59 @@ class BubbleController(
         fullScreenHandoff.sendToFullScreen(key)
     }
 
-    override fun onPanelSizeTap() {
+    // ---- 1.6.7: an app's own menu (the dock's App button, or a long press in the sidebar) ----
+
+    private fun appMenuState(pkg: String, withSize: Boolean): AppMenuState? {
+        val s = registry.get(pkg) ?: return null
+        return AppMenuState(
+            pkg = pkg,
+            label = s.label,
+            icon = s.icon,
+            panelSize = if (withSize) prefs.appPanelSize(pkg) else null,
+            global = FpsPolicy.Kind.entries.associateWith { prefs.fpsRow(it) },
+            own = FpsPolicy.Kind.entries.associateWith { prefs.appFps(it, pkg) }
+        )
+    }
+
+    /** The apps with own choices get a dot on their ring (and the App button for the shown one). */
+    private fun refreshOwnChoices() {
+        expanded.setOwnChoices(registry.ordered().filter { prefs.hasOwnFps(it.pkg) }.mapTo(HashSet()) { it.pkg })
+    }
+
+    override fun onAppMenuTap() {
         val key = shownKey ?: return
-        val next = prefs.appPanelSize(key).next()
-        prefs.setAppPanelSize(key, next)
-        expanded.setPanelSize(next)
-        log("panel size for $key -> ${next.key}")
+        if (expanded.hideAppMenu()) return
+        val state = appMenuState(key, withSize = true) ?: return
+        expanded.showAppMenu(state, anchorKey = null)
+    }
+
+    override fun onRowLongPress(key: String) {
+        val state = appMenuState(key, withSize = false) ?: return
+        expanded.showAppMenu(state, anchorKey = key)
+    }
+
+    override fun onAppMenuPick(pkg: String, kind: FpsPolicy.Kind, value: Int?) {
+        prefs.setAppFps(kind, pkg, value)
+        onAppFpsChanged(pkg)
+        afterAppMenuChange(pkg)
+    }
+
+    override fun onAppMenuPanelSize(pkg: String, size: PanelSize) {
+        prefs.setAppPanelSize(pkg, size)
+        if (pkg == shownKey) expanded.setPanelSize(size)
+        log("panel size for $pkg -> ${size.key}")
+        afterAppMenuChange(pkg)
+    }
+
+    override fun onAppMenuReset(pkg: String) {
+        prefs.clearAppFps(pkg)
+        onAppFpsChanged(pkg)
+        afterAppMenuChange(pkg)
+    }
+
+    private fun afterAppMenuChange(pkg: String) {
+        refreshOwnChoices()
+        appMenuState(pkg, withSize = expanded.appMenuHasSize)?.let { expanded.updateAppMenu(it) }
     }
 
     override fun onPickerSizeSelected(size: PanelSize) {

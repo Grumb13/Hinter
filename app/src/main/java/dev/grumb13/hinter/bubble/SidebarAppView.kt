@@ -92,6 +92,18 @@ class SidebarAppView(
     private val oval = RectF()
     private var state: RingState? = null
 
+    // 1.6.7: a small dot at the ring's top right while the app has own choices in its menu.
+    private val ownDot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ownRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    /** 1.6.7: the app has own frame-rate choices (its menu), shown as a dot on the ring. */
+    var ownChoices = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     init {
         clipChildren = false
         contentDescription = baseDescription
@@ -126,6 +138,9 @@ class SidebarAppView(
         badgeBg.setStroke(context.dp(2), p.bar)
         track.color = p.track
         outline.color = p.accent
+        ownDot.color = p.capped
+        ownRim.color = p.bar
+        ownRim.strokeWidth = context.dpF(2f)
         setRing(state, force = true)
     }
 
@@ -212,6 +227,13 @@ class SidebarAppView(
         if (s?.kind == RingKind.SHOWN) {
             val ir = iconSize / 2f + context.dpF(1.5f)
             canvas.drawCircle(cx, cy, ir, outline)
+        }
+        if (ownChoices) {
+            // On the ring at 45 degrees (top right), clear of the moon badge at the bottom.
+            val d = rad * 0.7071f
+            val r = context.dpF(4f)
+            canvas.drawCircle(cx + d, cy - d, r, ownDot)
+            canvas.drawCircle(cx + d, cy - d, r, ownRim)
         }
     }
 

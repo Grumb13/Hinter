@@ -82,8 +82,17 @@ class ExpandedWindow(
 
         /** Full screen in the background (in the app list, like the drag to the bottom). */
         fun onBackgroundTap()
-        /** Cycles the shown app's panel size (S / M / L). */
-        fun onPanelSizeTap()
+        /** 1.6.7: the dock's App button - the shown app's own menu (it replaced the Size button). */
+        fun onAppMenuTap()
+
+        /** 1.6.7: a long press on an app in the sidebar - its own menu, without the panel size. */
+        fun onRowLongPress(key: String)
+
+        /** 1.6.7: a choice in an app's menu; [value] null = follow Settings. */
+        fun onAppMenuPick(pkg: String, kind: FpsPolicy.Kind, value: Int?)
+
+        fun onAppMenuPanelSize(pkg: String, size: PanelSize)
+        fun onAppMenuReset(pkg: String)
         /** Sets the "+" app picker's panel size (S / M / L) from the picker dropdown menu. */
         fun onPickerSizeSelected(size: PanelSize)
         fun onScreenshotTap()
@@ -233,6 +242,11 @@ class ExpandedWindow(
         // kept and cannot both fire for one press.
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                // 1.6.7: Back closes an open app menu first.
+                if (isAppMenuOpen) {
+                    if (event.action == KeyEvent.ACTION_UP) hideAppMenu()
+                    return true
+                }
                 listener.onBackKey(event.action)
                 return true
             }
@@ -243,8 +257,10 @@ class ExpandedWindow(
             super.onAttachedToWindow()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback == null) {
                 val cb = OnBackInvokedCallback {
-                    listener.onBackKey(KeyEvent.ACTION_DOWN)
-                    listener.onBackKey(KeyEvent.ACTION_UP)
+                    if (!hideAppMenu()) {
+                        listener.onBackKey(KeyEvent.ACTION_DOWN)
+                        listener.onBackKey(KeyEvent.ACTION_UP)
+                    }
                 }
                 findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -417,23 +433,43 @@ class ExpandedWindow(
     private val backgroundBtn = dockAction(
         R.drawable.ic_to_background, R.string.dock_label_hide, R.string.bubble_full_screen_background, TILE_TEXT
     ) { listener.onBackgroundTap() }
-    private val sizeBadgeBg = GradientDrawable().apply {
+    // 1.6.7: the dot on the App button while the shown app has own choices in its menu.
+    private val appBadgeDot = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(palette.text)
+        setColor(palette.capped)
+        setStroke(ctx.dp(1), palette.dock)
     }
-    private val sizeBadgeText = TextView(ctx).apply {
-        text = activePanelSize.shortLabel
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f)
-        typeface = Typeface.DEFAULT_BOLD
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        setTextColor(palette.dock)
-        background = sizeBadgeBg
+    private val appBadge = View(ctx).apply {
+        background = InsetDrawable(appBadgeDot, ctx.dp(2))
+        visibility = View.GONE
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val sizeBtn = dockAction(
-        R.drawable.ic_panel_size, R.string.dock_label_size, R.string.bubble_panel_size, TILE_TEXT, cornerBadge = sizeBadgeText
-    ) { listener.onPanelSizeTap() }
+    private val appBtn = dockAction(
+        R.drawable.ic_picker_tune, R.string.dock_label_app, R.string.bubble_app_menu, TILE_TEXT, cornerBadge = appBadge
+    ) { listener.onAppMenuTap() }
+    // 1.6.7: an app's own menu (declared before init, which adds them to the window).
+    private val appMenuShield = View(ctx).apply {
+        visibility = View.GONE
+        elevation = ctx.dpF(30f)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        // A tap outside closes the menu and goes no further (not to the game, not to the scrim).
+        setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) hideAppMenu()
+            true
+        }
+    }
+    private val appMenu = AppMenuView(ctx, object : AppMenuView.Listener {
+        override fun onPick(pkg: String, kind: FpsPolicy.Kind, value: Int?) = listener.onAppMenuPick(pkg, kind, value)
+        override fun onPanelSize(pkg: String, size: PanelSize) = listener.onAppMenuPanelSize(pkg, size)
+        override fun onReset(pkg: String) = listener.onAppMenuReset(pkg)
+    }).apply {
+        visibility = View.GONE
+        elevation = ctx.dpF(31f)
+    }
+    private var appMenuState: AppMenuState? = null
+    /** null = the menu sits above the dock; else the sidebar app it belongs to. */
+    private var appMenuAnchor: String? = null
+    private var ownChoiceKeys: Set<String> = emptySet()
     private val awakeSwitch: AwakeSwitchView = AwakeSwitchView(ctx) {
         LookAndroid.tick(awakeSwitch, look)
         listener.onAwakeTap()
@@ -482,7 +518,7 @@ class ExpandedWindow(
         root.addView(scrim, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(cover, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(drop, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(240), Gravity.BOTTOM))
-        // Concept B — Labeled Action Dock: [Restart*] [Full] [Hide] [Size] [Awake] [Shot] | [Close]
+        // Concept B — Labeled Action Dock (1.6.7 order, Marco): [Restart*] [Full] [Hide] [Awake] [Shot] [App] | [Close]
         fun addDockColumn(view: View, widthPx: Int = dockColW) {
             manageItems.addView(view, LinearLayout.LayoutParams(widthPx, barH))
         }
@@ -500,12 +536,11 @@ class ExpandedWindow(
         addDockColumn(restartBtn)
         addDockColumn(fullScreenBtn)
         addDockColumn(backgroundBtn)
-        addDockColumn(sizeBtn)
         addDockColumn(awakeSwitch, ctx.dp(50))
         addDockColumn(screenshotBtn)
+        addDockColumn(appBtn)
         addDockDivider()
         addDockColumn(closeBtn, dockCloseColW)
-        updateSizeBadge(activePanelSize)
         column.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         card.addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         // Sidebar stays behind the card's elevation during Liquid Drop open/close so
@@ -517,6 +552,9 @@ class ExpandedWindow(
         root.addView(bubbleFrame, FrameLayout.LayoutParams(0, 0))
         root.addView(liquidBridge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(manageBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, barH))
+        // 1.6.7: an app's own menu, over everything; the shield behind it closes it on a tap outside.
+        root.addView(appMenuShield, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(appMenu, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         val caretRelayout = View.OnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (isShowing && selected != null && (l != ol || t != ot || r != or || b != ob)) {
                 placeCaret()
@@ -526,7 +564,10 @@ class ExpandedWindow(
         rowList.addOnLayoutChangeListener(caretRelayout)
         bubbleFrame.addOnLayoutChangeListener(caretRelayout)
         root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol || b - t != ob - ot) layoutAll()
+            if (r - l != or - ol || b - t != ob - ot) {
+                layoutAll()
+                if (isAppMenuOpen) root.post { placeAppMenu() }
+            }
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(
@@ -631,6 +672,7 @@ class ExpandedWindow(
         if (!isShowing) { onLand(); onRemoved(); return }
         if (hiding) return
         hiding = true
+        hideAppMenu()
         settleGate = null
         showPost?.let { root.removeCallbacks(it) }
         showPost = null
@@ -747,6 +789,110 @@ class ExpandedWindow(
         bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
     }
 
+    // ---- 1.6.7: an app's own menu --------------------------------------------
+
+
+    val isAppMenuOpen: Boolean get() = appMenu.visibility == View.VISIBLE
+
+    /** The app whose menu is open, or null. */
+    val appMenuPkg: String? get() = if (isAppMenuOpen) appMenuState?.pkg else null
+
+    /** True when the open menu has the panel size (the dock's menu). */
+    val appMenuHasSize: Boolean get() = isAppMenuOpen && appMenuAnchor == null
+
+    /** Opens [state]'s menu above the dock ([anchorKey] null) or beside that app in the sidebar. */
+    fun showAppMenu(state: AppMenuState, anchorKey: String?) {
+        if (!isShowing || hiding) return
+        appMenuState = state
+        appMenuAnchor = anchorKey
+        appMenu.bind(state, look, palette)
+        appMenu.visibility = View.VISIBLE
+        appMenuShield.visibility = View.VISIBLE
+        placeAppMenu()
+        appMenu.animate().cancel()
+        if (animationsDisabled()) {
+            appMenu.alpha = 1f; appMenu.scaleX = 1f; appMenu.scaleY = 1f
+        } else {
+            appMenu.alpha = 0f; appMenu.scaleX = 0.92f; appMenu.scaleY = 0.92f
+            appMenu.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(look.anim.durationMillis(160L)).setInterpolator(CALM).start()
+        }
+    }
+
+    /** Shows the menu's new state in place (after a choice). */
+    fun updateAppMenu(state: AppMenuState) {
+        if (!isAppMenuOpen || appMenuState?.pkg != state.pkg) return
+        appMenuState = state
+        appMenu.bind(state, look, palette)
+        placeAppMenu()
+    }
+
+    /** Closes the app menu; true when one was open. */
+    fun hideAppMenu(): Boolean {
+        if (!isAppMenuOpen) return false
+        appMenu.animate().cancel()
+        appMenu.visibility = View.GONE
+        appMenuShield.visibility = View.GONE
+        appMenuState = null
+        appMenuAnchor = null
+        return true
+    }
+
+    /** The apps with own choices: a dot on their ring, and on the App button for the shown one. */
+    fun setOwnChoices(keys: Set<String>) {
+        ownChoiceKeys = keys
+        rowItems.forEach { (k, v) -> (v as? SidebarAppView)?.ownChoices = k in keys }
+        val shown = selected
+        appBadge.visibility = if (shown != null && shown != PLUS && shown in keys) View.VISIBLE else View.GONE
+    }
+
+    private fun posInRoot(v: View): IntArray {
+        val a = IntArray(2)
+        val b = IntArray(2)
+        v.getLocationInWindow(a)
+        root.getLocationInWindow(b)
+        return intArrayOf(a[0] - b[0], a[1] - b[1])
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun placeAppMenu() {
+        val rootW = root.width
+        val rootH = root.height
+        if (rootW <= 0 || rootH <= 0 || !isAppMenuOpen) return
+        val margin = ctx.dp(10)
+        val anchor = appMenuAnchor?.let { rowItems[it] }
+        val maxW = (rootW - 2 * margin).coerceAtLeast(ctx.dp(200))
+        val w = if (anchor == null) manageBar.width.coerceIn(ctx.dp(272), ctx.dp(340)).coerceAtMost(maxW)
+        else minOf(ctx.dp(288), (rootW - sideBarW - 3 * margin).coerceAtLeast(ctx.dp(200)))
+        appMenu.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(rootH, View.MeasureSpec.AT_MOST)
+        )
+        val h = appMenu.measuredHeight
+        var left: Int
+        var top: Int
+        if (anchor == null) {
+            val bar = posInRoot(manageBar)
+            left = bar[0] + (manageBar.width - w) / 2
+            top = bar[1] - h - ctx.dp(10)
+            appMenu.pivotX = w / 2f
+            appMenu.pivotY = h.toFloat()
+        } else {
+            val item = posInRoot(anchor)
+            val rowPos = posInRoot(row)
+            left = if (alignRight) rowPos[0] - w - margin else rowPos[0] + row.width + margin
+            top = item[1] + anchor.height / 2 - h / 2
+            appMenu.pivotX = if (alignRight) w.toFloat() else 0f
+            appMenu.pivotY = h / 2f
+        }
+        left = left.coerceIn(margin, (rootW - w - margin).coerceAtLeast(margin))
+        top = top.coerceIn(insetTop + margin, (rootH - insetBottom - h - margin).coerceAtLeast(insetTop + margin))
+        appMenu.layoutParams = FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = left
+            topMargin = top
+        }
+    }
+
     // ---- Lab 9: the look -------------------------------------------------------
 
     /**
@@ -775,8 +921,8 @@ class ExpandedWindow(
         pillBg.setStroke(ctx.dp(1), p.line)
         pillBg.cornerRadius = barH / 2f
         dockDividers.forEach { it.setBackgroundColor(p.line) }
-        sizeBadgeBg.setColor(p.text)
-        sizeBadgeText.setTextColor(p.dock)
+        appBadgeDot.setColor(p.capped)
+        appBadgeDot.setStroke(ctx.dp(1), p.dock)
         val mutedLabel = withAlpha(p.text, 0xD8)
         dockActions.forEach { a ->
             a.ripple.setColor(ColorStateList.valueOf(p.ripple))
@@ -890,6 +1036,7 @@ class ExpandedWindow(
         setOwnTextInput(false)
         inBar = true
         selected = null
+        if (appMenuAnchor == null) hideAppMenu()
         placedKey = null
         tipAnim?.cancel()
         tipAnim = null
@@ -1286,6 +1433,7 @@ class ExpandedWindow(
      * so a caller that needs their work (e.g. showing the handle) does it itself.
      */
     fun hideNow() {
+        hideAppMenu()
         pendingFinish = null
         root.animate().cancel()
         showPost?.let { root.removeCallbacks(it) }
@@ -1697,6 +1845,9 @@ class ExpandedWindow(
         addRowItem(PLUS, plusBubble())
         sessions.forEach { s -> addRowItem(s.pkg, appBubble(s)) }
         setRings(lastRings)
+        setOwnChoices(ownChoiceKeys)
+        // 1.6.7: the app whose menu is open left the bubble.
+        if (appMenuState?.pkg?.let { k -> sessions.none { it.pkg == k } } == true) hideAppMenu()
         if (isShowing) layoutAll()
         row.post { placeCaret() }
         if (before.isNotEmpty()) slideRowFrom(before)
@@ -1751,7 +1902,6 @@ class ExpandedWindow(
     /** Updates the live app panel size and relayouts immediately when an app is shown. */
     fun setPanelSize(size: PanelSize) {
         activePanelSize = size
-        updateSizeBadge(size)
         if (isShowing && contentSpec != null) layoutAll()
     }
 
@@ -1762,18 +1912,6 @@ class ExpandedWindow(
             activePanelSize = size
             if (isShowing) layoutAll()
         }
-    }
-
-    private fun updateSizeBadge(size: PanelSize) {
-        sizeBadgeText.text = size.shortLabel
-        val name = when (size) {
-            PanelSize.COMPACT -> ctx.getString(R.string.look_compact)
-            PanelSize.NORMAL -> ctx.getString(R.string.look_normal)
-            PanelSize.LARGE -> ctx.getString(R.string.look_large)
-        }
-        val desc = ctx.getString(R.string.bubble_panel_size, name)
-        sizeBtn.contentDescription = desc
-        sizeBtn.tooltipText = desc
     }
 
     private fun recoverFromInterruptedZoom() {
@@ -1796,7 +1934,6 @@ class ExpandedWindow(
             content.alpha = 1f
         }
         activePanelSize = panelSize
-        updateSizeBadge(panelSize)
         val prev = selected
         val canIris = !animationsDisabled() && !needsReveal && prev != null && prev != s.pkg && contentSettled()
         val shot = if (canIris) captureCurrentContent(wasPicker = prev == PLUS) else null
@@ -1806,6 +1943,8 @@ class ExpandedWindow(
         cancelLayoutWait()
         placedKey = null
         selected = s.pkg
+        hideAppMenu()
+        appBadge.visibility = if (s.pkg in ownChoiceKeys) View.VISIBLE else View.GONE
         contentSpec = s.spec
         picker.dismissMenu()
         picker.hideKeyboard()
@@ -1866,6 +2005,7 @@ class ExpandedWindow(
         cancelLayoutWait()
         placedKey = null
         selected = PLUS
+        hideAppMenu()
         contentSpec = null
         panel.clear()
         content.removeAllViews()
@@ -2595,7 +2735,7 @@ class ExpandedWindow(
         val maxPillWidth = maxOf(1, freePillEnd - freePillStart)
         // Narrow phones (< 399 dp): the wider columns give up their extra width first; below
         // 48 dp per column the dock scrolls rather than shrinking its touch targets.
-        val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, sizeBtn, awakeSwitch, screenshotBtn, closeBtn)
+        val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, awakeSwitch, screenshotBtn, appBtn, closeBtn)
             .filter { it.visibility == View.VISIBLE }
         val dividerSpace = ctx.dp(9) * dockDividers.size
         // The columns are sized against the STANDARD side padding (as before 1.6.4);
@@ -2749,6 +2889,15 @@ class ExpandedWindow(
         var dragging = false
         var captured = false
         var base = PointF()
+        // 1.6.7: holding an app opens its menu; moving first is a drag as before.
+        var longPressed = false
+        val longPress = Runnable {
+            if (dragging) return@Runnable
+            longPressed = true
+            v.parent?.requestDisallowInterceptTouchEvent(true)
+            LookAndroid.tick(v, look)
+            listener.onRowLongPress(key)
+        }
         v.isClickable = true
         v.isFocusable = true
         v.setOnClickListener {
@@ -2760,9 +2909,13 @@ class ExpandedWindow(
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY
                     dragging = false; captured = false
+                    longPressed = false
+                    v.removeCallbacks(longPress)
+                    v.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
 
                 MotionEvent.ACTION_MOVE -> {
+                    if (longPressed) return@setOnTouchListener true
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
                     val scrollable = rowScroll.canScrollVertically(1) || rowScroll.canScrollVertically(-1)
@@ -2773,6 +2926,7 @@ class ExpandedWindow(
                     }
                     if (!dragging && shouldStartDrag) {
                         dragging = true
+                        v.removeCallbacks(longPress)
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                         val loc = IntArray(2)
                         v.getLocationOnScreen(loc)
@@ -2798,13 +2952,16 @@ class ExpandedWindow(
                 }
 
                 MotionEvent.ACTION_UP -> {
+                    v.removeCallbacks(longPress)
                     v.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (longPressed) return@setOnTouchListener true
                     if (!dragging) {
                         v.performClick()
                     } else endRowDrag(v, key, captured)
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(longPress)
                     v.parent?.requestDisallowInterceptTouchEvent(false)
                     if (dragging) endRowDrag(v, key, false)
                 }
@@ -2839,6 +2996,7 @@ class ExpandedWindow(
     }
 
     private fun beginRowDrag(v: View) {
+        hideAppMenu()
         cancelDragSprings()
         clearDragMirror()
         v.animate().cancel()
