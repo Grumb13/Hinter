@@ -35,8 +35,8 @@ android {
         applicationId = "dev.grumb13.hinter"
         minSdk = 29
         targetSdk = 36
-        versionCode = 78
-        versionName = "1.6.5"
+        versionCode = 79
+        versionName = "1.6.6"
 
         resValue("string", "app_name", "Hinter")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
