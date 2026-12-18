@@ -200,7 +200,11 @@ class AppearanceFragment : Fragment() {
     private fun buildSettings() {
         val content = this.content ?: return
         // The list is rebuilt when a setting changes; keep the reader where they were.
-        val savedY = scrollView?.scrollY ?: 0
+        // 1.6.6: only a list already laid out has a position to keep. On the first build
+        // (also after Android recreated the screen) Android restores the position itself,
+        // and the old posted scrollTo(0, 0) then threw the list back to the top.
+        val sv = scrollView
+        val savedY = if (sv != null && sv.isLaidOut) sv.scrollY else -1
         content.removeAllViews()
         colorRows.clear()
         if (!pinPreview) {
@@ -300,7 +304,25 @@ class AppearanceFragment : Fragment() {
         choice(interaction, getString(R.string.look_animation), getString(R.string.look_animation_desc),
             listOf(getString(R.string.look_calm), getString(R.string.look_normal), getString(R.string.look_fast), getString(R.string.look_off)),
             AnimSpeed.entries.indexOf(look.anim)) { i -> look.copy(anim = AnimSpeed.entries[i]) }
-        scrollView?.post { scrollView?.scrollTo(0, savedY) }
+        if (sv != null && savedY > 0) restoreScrollBeforeDraw(sv, savedY)
+    }
+
+    /**
+     * 1.6.6: puts [sv] back at [y] after the rebuilt list's layout but before it is drawn.
+     * A posted scrollTo let one frame show the list at the clamped (shorter) position
+     * first - a visible jump.
+     */
+    private fun restoreScrollBeforeDraw(sv: ScrollView, y: Int) {
+        val vto = sv.viewTreeObserver
+        if (!vto.isAlive) return
+        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val live = sv.viewTreeObserver
+                if (live.isAlive) live.removeOnPreDrawListener(this)
+                if (scrollView === sv) sv.scrollTo(0, y)
+                return true
+            }
+        })
     }
 
     private fun addSection(title: String): LinearLayout {
