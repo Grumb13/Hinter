@@ -26,7 +26,7 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 - **Clean Non-Game Windows** — Optionally hides Android's secondary-display taskbar and extra status bar in regular apps while preserving full 60+ fps pacing for games.
 - **Instant Full-Screen Handoff** — Move a running app seamlessly between Hinter and your main screen (foreground or background) without losing state.
 - **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
-- **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, stall detection with self-healing display recovery, a hitch watch that logs why the panel paused (on by default, only while the panel is open), searchable/exportable logs, and a Quick Settings toggle.
+- **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, an "In the bubble now" list on the Status screen (each app's current frame rate and any frame-rate limit, refreshed with the rings' existing 10 s check while the screen is open), stall detection with self-healing display recovery, a hitch watch that logs why the panel paused (on by default, only while the panel is open), searchable/exportable logs, and a Quick Settings toggle.
 - **Zero Telemetry, Zero Network Permission** — 100% local on-device. Hinter does not request `INTERNET` permission.
 - **Private Logs by Default** — Exported logs never contain where you tapped. Tap-position logging is a troubleshooting switch that turns itself off again when the bubble stops.
 
