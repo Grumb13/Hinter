@@ -851,8 +851,13 @@ class BubbleController(
             // 30 fps limit works on a bubble display.
             val (ms, fps) = ka.rate()
             if (ms >= 5000) {
-                log(String.format(Locale.ROOT, "%s hidden %d s: %.1f fps (%s)",
-                    s.pkg, ms / 1000, fps, fpsSettingsText()))
+                // 1.6.6: the part with the limit in place, separately (the first moments run at full speed).
+                val limited = ka.rateSinceLimit()?.let { (afterMs, sinceMs, sinceFps) ->
+                    String.format(Locale.ROOT, "; with the limit: %.1f fps over %.1f s (in place %d ms after hiding)",
+                        sinceFps, sinceMs / 1000.0, afterMs)
+                }.orEmpty()
+                log(String.format(Locale.ROOT, "%s hidden %d s: %.1f fps%s (%s)",
+                    s.pkg, ms / 1000, fps, limited, fpsSettingsText()))
             }
         }
         ka?.stop()
@@ -887,7 +892,13 @@ class BubbleController(
         val fps = FpsPolicy.target(shown, hidden, off, prefs.hotFps, phoneOff, awake, displayMonitor.thermalStatus)
         if (fps != null) {
             val why = FpsPolicy.reason(shown, phoneOff, awake, hidden, off)
-            runShell { fpsLimiter.cap(pkg, fps, why) }
+            runShell {
+                fpsLimiter.cap(pkg, fps, why)
+                // 1.6.6: from here on the hidden app's measured fps is the limited one.
+                if (!shown && fpsLimiter.limitOf(pkg) == fps) main.post {
+                    if (shownKey != pkg) (registry.get(pkg)?.keepAlive as? ImageReaderConsumer)?.markLimit()
+                }
+            }
         } else if (anyFpsLimitSetting() || fpsLimiter.isCapped(pkg)) {
             // Also queued while a cap may still wait on shellIo, so the removal runs after it.
             runShell { fpsLimiter.uncap(pkg) }
@@ -2074,8 +2085,8 @@ class BubbleController(
         /** Lab 8: how often the rings are read while the bar is open, and while it is closed (stripes). */
         const val RING_TICK_MS = 2000L
         const val RING_IDLE_TICK_MS = 10_000L
-        /** v1.5.7: settle delay after park() before applying Game Mode 30 fps cap. */
-        const val HIDDEN_FPS_CAP_DELAY_MS = 450L
+        /** Settle delay after park() before the hidden fps limit (v1.5.7: 450 ms; 1.6.6: 200 ms, short hides ran uncapped). */
+        const val HIDDEN_FPS_CAP_DELAY_MS = 200L
         /** 1.6.3: the Taskbar check runs this long after a game's panel opens (the bar settles). */
         const val BOTTOM_BAR_CHECK_DELAY_MS = 1500L
         /** 1.6.3: at most one Taskbar check per display this often. */
