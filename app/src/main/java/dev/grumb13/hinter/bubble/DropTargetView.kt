@@ -17,8 +17,9 @@ import dev.grumb13.hinter.R
 
 /**
  * The drop target at the bottom centre while a bubble is dragged. Dropping an
- * app here sends it to full screen; it never closes an app. For the empty
- * collapsed bubble the target turns the bubble off instead.
+ * app here minimizes it: it goes to the main screen in the background, like
+ * Hide in the dock; it never closes an app. For the empty collapsed bubble the
+ * target turns the bubble off instead.
  */
 @SuppressLint("ViewConstructor")
 class DropTargetView(ctx: Context) : FrameLayout(ctx) {
@@ -72,9 +73,9 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
             iconView.setImageResource(R.drawable.ic_power)
             label.setText(R.string.bubble_turn_off)
         } else {
-            iconView.setImageResource(R.drawable.outline_open_in_full_24)
+            iconView.setImageResource(R.drawable.ic_to_background)
             iconView.setColorFilter(ContextCompat.getColor(context, R.color.on_scrim))
-            label.setText(R.string.bubble_full_screen)
+            label.setText(R.string.bubble_minimize)
         }
         if (turnOff) iconView.setColorFilter(palette.close)
         // Drawn here instead of tinting bg_drop_target: backgroundTintList also tints the

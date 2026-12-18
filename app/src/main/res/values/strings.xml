@@ -84,7 +84,7 @@
 
     <!-- Bubble -->
     <string name="bubble_add_app">Add app</string>
-    <string name="bubble_full_screen">Full screen</string>
+    <string name="bubble_minimize">Minimize</string>
     <string name="bubble_open_full_screen">Open in full screen</string>
     <string name="bubble_full_screen_background">Full screen in the background</string>
     <string name="picker_panel_size">App picker size: %1$s</string>
