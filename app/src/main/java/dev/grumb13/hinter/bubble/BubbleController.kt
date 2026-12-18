@@ -3,7 +3,9 @@ package dev.grumb13.hinter.bubble
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
@@ -1008,8 +1010,9 @@ class BubbleController(
 
     private fun fpsSettingsText(): String {
         fun v(kind: FpsPolicy.Kind) = FpsPolicy.describe(prefs.fpsRow(kind).limit)
-        val own = registry.ordered().count { prefs.hasOwnFps(it.pkg) }
+        val own = registry.ordered().count { prefs.hasOwnChoices(it.pkg) }
         return "hidden games ${v(FpsPolicy.Kind.HIDDEN)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}" +
+            ", resolution in the bubble ${prefs.bubbleScalePercent} %" +
             if (own > 0) "; $own app(s) in the bubble with own choices" else ""
     }
 
@@ -1372,13 +1375,49 @@ class BubbleController(
         } catch (_: Exception) {
             -1
         }
-        return DisplaySpec.forActivity(
+        val full = DisplaySpec.forActivity(
             screen.x,
             screen.y,
             dpi,
             orientation,
             ctx.resources.configuration.smallestScreenWidthDp
         )
+        return scaledForBubble(pkg, full)
+    }
+
+    /**
+     * "Resolution in the bubble" - the app's own choice from its menu, else
+     * Settings ([Prefs.bubbleScaleFor]). Decided when the app is added. Only for apps
+     * Android 17 will not relaunch on a density change after a display move: category
+     * GAME (the only category its display compat mode covers), or an app whose EVERY
+     * activity handles density itself (the launcher alone was not enough - the
+     * activity after a splash screen often does not).
+     */
+    @Suppress("DEPRECATION")
+    private fun scaledForBubble(pkg: String, full: DisplaySpec): DisplaySpec {
+        val percent = prefs.bubbleScaleFor(pkg)
+        if (percent >= 100) return full
+        val eligible = try {
+            val pm = ctx.packageManager
+            val ai = pm.getApplicationInfo(pkg, 0)
+            ai.category == ApplicationInfo.CATEGORY_GAME || run {
+                val activities = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES).activities
+                !activities.isNullOrEmpty() && activities.all { (it.configChanges and ActivityInfo.CONFIG_DENSITY) != 0 }
+            }
+        } catch (_: Exception) {
+            false
+        }
+        if (!eligible) {
+            log("resolution in the bubble $percent %: $pkg keeps 100 % (not a game - it would restart when going full screen)")
+            return full
+        }
+        val s = DisplayScale.scaled(full, percent)
+        if (s == null) {
+            log("resolution in the bubble $percent %: no density keeps $pkg's size in dp on ${full.width}x${full.height} @${full.densityDpi} - keeps 100 %")
+            return full
+        }
+        log("resolution in the bubble $percent % for $pkg: ${full.width}x${full.height} @${full.densityDpi} -> ${s.width}x${s.height} @${s.densityDpi}")
+        return s
     }
 
     private fun confirmClose(key: String) {
@@ -1838,13 +1877,16 @@ class BubbleController(
             icon = s.icon,
             panelSize = if (withSize) prefs.appPanelSize(pkg) else null,
             global = FpsPolicy.Kind.entries.associateWith { prefs.fpsRow(it) },
-            own = FpsPolicy.Kind.entries.associateWith { prefs.appFps(it, pkg) }
+            own = FpsPolicy.Kind.entries.associateWith { prefs.appFps(it, pkg) },
+            showScale = true,
+            globalScale = prefs.bubbleScalePercent,
+            ownScale = prefs.appScale(pkg)
         )
     }
 
     /** The apps with own choices get a dot on their ring (and the App button for the shown one). */
     private fun refreshOwnChoices() {
-        expanded.setOwnChoices(registry.ordered().filter { prefs.hasOwnFps(it.pkg) }.mapTo(HashSet()) { it.pkg })
+        expanded.setOwnChoices(registry.ordered().filter { prefs.hasOwnChoices(it.pkg) }.mapTo(HashSet()) { it.pkg })
     }
 
     override fun onAppMenuTap() {
@@ -1872,8 +1914,15 @@ class BubbleController(
         afterAppMenuChange(pkg)
     }
 
+    override fun onAppMenuScale(pkg: String, value: Int?) {
+        prefs.setAppScale(pkg, value)
+        log("own resolution for $pkg: ${value?.let { "$it %" } ?: "settings (${prefs.bubbleScalePercent} %)"}, from the next time it is added")
+        afterAppMenuChange(pkg)
+    }
+
     override fun onAppMenuReset(pkg: String) {
         prefs.clearAppFps(pkg)
+        prefs.setAppScale(pkg, null)
         onAppFpsChanged(pkg)
         afterAppMenuChange(pkg)
     }

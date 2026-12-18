@@ -25,9 +25,13 @@ data class AppMenuState(
     val icon: Drawable?,
     val panelSize: PanelSize?,
     val global: Map<FpsPolicy.Kind, FpsPolicy.Row>,
-    val own: Map<FpsPolicy.Kind, Int?>
+    val own: Map<FpsPolicy.Kind, Int?>,
+    /** The Resolution row - Settings' value and the app's own (null = follow Settings). */
+    val showScale: Boolean = false,
+    val globalScale: Int = DisplayScale.DEFAULT,
+    val ownScale: Int? = null
 ) {
-    val hasOwn: Boolean get() = own.values.any { it != null }
+    val hasOwn: Boolean get() = own.values.any { it != null } || ownScale != null
 }
 
 /** One pill in a row: [value] null = follow Settings ("Global"). Pure, so it is unit-tested. */
@@ -53,6 +57,9 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         fun onPick(pkg: String, kind: FpsPolicy.Kind, value: Int?)
         fun onPanelSize(pkg: String, size: PanelSize)
         fun onReset(pkg: String)
+
+        /** The app's own resolution; [value] null = follow Settings. */
+        fun onScale(pkg: String, value: Int?)
     }
 
     private var palette = Palette.graphite(true)
@@ -83,6 +90,25 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
             FpsPolicy.Kind.HOT to R.string.app_menu_hot
         ).forEach { (kind, title) ->
             addView(fpsRow(state, kind, ctx.getString(title)))
+        }
+        if (state.showScale) addView(scaleRow(state))
+    }
+
+    /** Global (Settings' value) / 100 / 80 / 75 %. Read when the app is added, so it says so. */
+    private fun scaleRow(state: AppMenuState): View {
+        val title = ctx.getString(R.string.app_menu_resolution)
+        val note = ctx.getString(if (state.ownScale == null) R.string.app_menu_follows else R.string.app_menu_own)
+        return section(title, note).apply {
+            val options = listOf<Int?>(null) + DisplayScale.CHOICES.toList()
+            addView(pills(options.map { v ->
+                val label = if (v == null) ctx.getString(R.string.app_menu_global, "${state.globalScale} %") else "$v %"
+                Pill(label, v == state.ownScale, wide = v == null, desc = "$title: $label") {
+                    listener.onScale(state.pkg, v)
+                }
+            }))
+            addView(text(ctx.getString(R.string.app_menu_resolution_when), 10.5f, withAlpha(palette.text, 0x80)).apply {
+                setPadding(0, ctx.dp(5), 0, 0)
+            })
         }
     }
 

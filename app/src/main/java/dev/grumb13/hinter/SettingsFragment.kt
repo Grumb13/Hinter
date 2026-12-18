@@ -12,6 +12,7 @@ import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
+import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.services.ExtendService
 
@@ -99,6 +100,42 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         root.findViewById<TextView>(R.id.perfFoot)
             .setText(if (supported) R.string.main_perf_foot else R.string.main_fps_limit_unsupported)
         perfRows.forEach { bindPerfRow(root, it, supported) }
+        bindResolutionRow(root)
+    }
+
+    /**
+     * Resolution in the bubble, the same switch + choices as the rows above. Off =
+     * 100 %; on = the last chosen 80 / 75 (first time 80). No Game Mode needed. It is
+     * read when a game is added, so nothing is handed to the running bubble.
+     */
+    private fun bindResolutionRow(root: View) {
+        val choices = DisplayScale.ON_CHOICES
+        val buttonIds = intArrayOf(R.id.perfRes0, R.id.perfRes1)
+        val switch = root.findViewById<MaterialSwitch>(R.id.perfResSwitch)
+        val group = root.findViewById<MaterialButtonToggleGroup>(R.id.perfResGroup)
+        switch.setOnCheckedChangeListener(null)
+        group.clearOnButtonCheckedListeners()
+        val on = prefs.bubbleScalePercent < 100
+        switch.isChecked = on
+        buttonIds.forEachIndexed { i, id ->
+            root.findViewById<MaterialButton>(id).text = getString(R.string.main_perf_res_value, choices[i])
+        }
+        group.check(buttonIds[choices.indexOf(prefs.bubbleScaleLast).coerceAtLeast(0)])
+        group.visibility = if (on) View.VISIBLE else View.GONE
+        switch.setOnCheckedChangeListener { _, checked ->
+            prefs.bubbleScalePercent = if (checked) prefs.bubbleScaleLast else 100
+            (root.findViewById<View>(R.id.perfCard) as? ViewGroup)?.let {
+                TransitionManager.beginDelayedTransition(it, AutoTransition().setDuration(180))
+            }
+            group.visibility = if (checked) View.VISIBLE else View.GONE
+        }
+        group.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            val index = buttonIds.indexOf(id)
+            if (index < 0) return@addOnButtonCheckedListener
+            prefs.bubbleScaleLast = choices[index]
+            if (switch.isChecked) prefs.bubbleScalePercent = choices[index]
+        }
     }
 
     private fun bindPerfRow(root: View, row: PerfRow, enabled: Boolean) {

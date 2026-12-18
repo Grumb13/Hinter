@@ -3,6 +3,7 @@ package dev.grumb13.hinter
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.bubble.IconSize
 import dev.grumb13.hinter.bubble.PanelSize
@@ -93,6 +94,50 @@ class Prefs(val context: Context) {
 
     /** Removes every own choice of [pkg] (its menu's Reset); the panel size stays. */
     fun clearAppFps(pkg: String) = FpsPolicy.Kind.entries.forEach { setAppFps(it, pkg, null) }
+
+    /**
+     * Settings → Performance → Resolution in the bubble, games only ([DisplayScale]).
+     * What applies: 100 (the switch off, the default), 80 or 75.
+     */
+    var bubbleScalePercent: Int
+        get() = DisplayScale.sanitize(prefs.getInt("bubbleScalePercent", DisplayScale.DEFAULT))
+        set(value) {
+            val before = bubbleScalePercent
+            prefs.edit {
+                putInt("bubbleScalePercent", value)
+                // The switch remembers its value ([bubbleScaleLast]): keep it when switching off.
+                if (value in DisplayScale.ON_CHOICES) {
+                    putInt("bubbleScaleLast", value)
+                } else if (before in DisplayScale.ON_CHOICES && !prefs.contains("bubbleScaleLast")) {
+                    putInt("bubbleScaleLast", before)
+                }
+            }
+        }
+
+    /** The value the switch turns on with - the last chosen 80 / 75 (first time 80). */
+    var bubbleScaleLast: Int
+        get() = prefs.getInt("bubbleScaleLast", 0).takeIf { it in DisplayScale.ON_CHOICES }
+            ?: bubbleScalePercent.takeIf { it in DisplayScale.ON_CHOICES }
+            ?: DisplayScale.FIRST_ON
+        set(value) {
+            prefs.edit { putInt("bubbleScaleLast", value) }
+        }
+
+    /** [pkg]'s own resolution from its menu (100 / 80 / 75), or null (it follows Settings). */
+    fun appScale(pkg: String): Int? =
+        parseIntMap(prefs.getString("appScale", null))[pkg]?.takeIf { it in DisplayScale.CHOICES }
+
+    fun setAppScale(pkg: String, value: Int?) {
+        val map = parseIntMap(prefs.getString("appScale", null)).toMutableMap()
+        if (value == null) map.remove(pkg) else map[pkg] = value
+        prefs.edit { putString("appScale", formatIntMap(map)) }
+    }
+
+    /** The resolution [pkg] gets when it is added: its own choice over Settings. */
+    fun bubbleScaleFor(pkg: String): Int = appScale(pkg) ?: bubbleScalePercent
+
+    /** Own frame-rate choices or an own resolution (the dot, and what Reset clears). */
+    fun hasOwnChoices(pkg: String): Boolean = hasOwnFps(pkg) || appScale(pkg) != null
 
     /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). On by default. */
     var measureHitches: Boolean

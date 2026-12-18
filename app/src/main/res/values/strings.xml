@@ -41,6 +41,9 @@
     <string name="action_turn_off">Turn off</string>
     <string name="action_cancel">Cancel</string>
     <string name="main_perf_title">Performance</string>
+    <string name="main_perf_res">Resolution in the bubble</string>
+    <string name="main_perf_res_desc">Games draw fewer pixels in the panel; full screen is always 100 %. Off = 100 %. Applies to games you add after the change, and each app can have its own choice in its menu. Apps that are not games keep 100 %.</string>
+    <string name="main_perf_res_value">%1$d %%</string>
     <string name="main_perf_hidden">Hidden games</string>
     <string name="main_perf_hidden_desc">Games in the bubble that you are not looking at. They get full speed back when you open them.</string>
     <string name="main_perf_screen_off">Screen off</string>
@@ -101,6 +104,8 @@
     <string name="app_menu_off">Off</string>
     <string name="app_menu_follows">follows Settings</string>
     <string name="app_menu_own">own choice</string>
+    <string name="app_menu_resolution">Resolution</string>
+    <string name="app_menu_resolution_when">Applies the next time the app is added. Games only.</string>
     <string name="dock_label_close">Close</string>
     <string name="bubble_screenshot">Screenshot</string>
     <string name="bubble_screenshot_not_ready">Nothing to capture yet.</string>

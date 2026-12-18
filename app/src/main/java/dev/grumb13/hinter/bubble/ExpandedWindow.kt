@@ -93,6 +93,9 @@ class ExpandedWindow(
 
         fun onAppMenuPanelSize(pkg: String, size: PanelSize)
         fun onAppMenuReset(pkg: String)
+
+        /** The app's own resolution from its menu (applies when it is added next). */
+        fun onAppMenuScale(pkg: String, value: Int?)
         /** Sets the "+" app picker's panel size (S / M / L) from the picker dropdown menu. */
         fun onPickerSizeSelected(size: PanelSize)
         fun onScreenshotTap()
@@ -462,6 +465,7 @@ class ExpandedWindow(
         override fun onPick(pkg: String, kind: FpsPolicy.Kind, value: Int?) = listener.onAppMenuPick(pkg, kind, value)
         override fun onPanelSize(pkg: String, size: PanelSize) = listener.onAppMenuPanelSize(pkg, size)
         override fun onReset(pkg: String) = listener.onAppMenuReset(pkg)
+        override fun onScale(pkg: String, value: Int?) = listener.onAppMenuScale(pkg, value)
     }).apply {
         visibility = View.GONE
         elevation = ctx.dpF(31f)
