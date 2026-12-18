@@ -1006,6 +1006,11 @@ class ExpandedWindow(
         awakeSwitch.setOn(on, animate)
     }
 
+    /** 1.6.9: grey moon where anti-sleep cannot work (the phone's power group); a tap still explains why. */
+    fun setAwakeAvailable(available: Boolean) {
+        awakeSwitch.alpha = if (available) 1f else 0.4f
+    }
+
     /** Black over the panel while its app moves to a new display; [showApp] takes it away. */
     fun coverContent() {
         val v = View(ctx).apply {

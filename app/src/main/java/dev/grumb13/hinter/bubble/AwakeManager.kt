@@ -3,7 +3,9 @@ package dev.grumb13.hinter.bubble
 import android.content.Context
 import android.os.Handler
 import android.os.SystemClock
+import android.widget.Toast
 import dev.grumb13.hinter.Prefs
+import dev.grumb13.hinter.R
 import dev.grumb13.hinter.lib.AwakeDisplayName
 import dev.grumb13.hinter.lib.ImageReaderConsumer
 import dev.grumb13.hinter.lib.MediaCore
@@ -48,6 +50,27 @@ internal class AwakeManager(
     var rehoming: String? = null
         private set
     private var rehomeGen = 0
+
+    /**
+     * 1.6.9: this phone keeps the bubble's displays in the phone screen's power group
+     * (Samsung One UI, the emulator). A wake lock there would keep the phone screen on,
+     * so anti-sleep cannot work: the moon is grey and a tap explains why instead of
+     * moving the app to a new display that would only switch back.
+     */
+    @Volatile var sharesPhoneGroup = false
+        private set
+
+    /** 1.6.9: the group Android gave a bubble display; true when it newly shows the phone's group. */
+    fun noteDisplayGroup(groupId: Int?): Boolean {
+        if (sharesPhoneGroup || !AwakeLocks.sharesPhoneGroup(groupId)) return false
+        sharesPhoneGroup = true
+        log("anti-sleep is not possible on this phone: its bubble displays share the phone screen's power (group 0), so they sleep with the screen - the moon is greyed out")
+        return true
+    }
+
+    private fun explainNoAwake() {
+        main.post { Toast.makeText(ctx.applicationContext, ctx.getString(R.string.awake_not_possible), Toast.LENGTH_LONG).show() }
+    }
 
     fun isRehoming(pkg: String): Boolean = rehoming == pkg
 
@@ -102,6 +125,12 @@ internal class AwakeManager(
             return
         }
         val on = !prefs.isAwake(key)
+        if (on && sharesPhoneGroup) {
+            log("anti-sleep not turned on for $key: this phone's bubble displays share the phone screen's power (group 0)")
+            setAwakeSwitch(false, true)
+            explainNoAwake()
+            return
+        }
         prefs.setAwake(key, on)
         setAwakeSwitch(on, true)
         log("anti-sleep turned ${if (on) "on" else "off"} for $key")
@@ -152,6 +181,7 @@ internal class AwakeManager(
                             }
                             val group = DisplayDiag.display(dump, id)?.groupId
                             if (!AwakeLocks.safeGroup(group)) {
+                                if (AwakeLocks.sharesPhoneGroup(group)) main.post { if (noteDisplayGroup(group)) explainNoAwake() }
                                 if (pkg != null) failedPkgs += pkg
                                 lines += "NOT taken on display $id ($pkg): group ${group ?: "unknown"} - it could keep the phone screen on"
                                 return@forEach

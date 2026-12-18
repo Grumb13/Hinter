@@ -41,6 +41,13 @@ object AwakeLocks {
     /** Only a bubble's own group: never the phone's (0), never an unknown one. */
     fun safeGroup(groupId: Int?): Boolean = groupId != null && groupId > 0
 
+    /**
+     * 1.6.9: Android put a bubble display in the phone screen's own power group (0).
+     * Samsung One UI and the emulator do this; a Pixel gives each bubble its own group.
+     * Unknown (null) is not this: it says nothing about the phone.
+     */
+    fun sharesPhoneGroup(groupId: Int?): Boolean = groupId == 0
+
     /** Whether the answer of [acquire] / [release] reports success (it prints the lock). */
     fun answered(out: String?): Boolean {
         if (out.isNullOrBlank()) return false

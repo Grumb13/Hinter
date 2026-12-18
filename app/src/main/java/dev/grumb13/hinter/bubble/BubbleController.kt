@@ -250,7 +250,8 @@ class BubbleController(
         onRefreshRings = { refreshRings() },
         onEnsureHandle = ::ensureHandle,
         log = ::log,
-        toast = ::toast
+        toast = ::toast,
+        onDisplayGroup = { group -> if (awakeManager.noteDisplayGroup(group)) expanded.setAwakeAvailable(false) }
     )
 
     private val awakeManager: AwakeManager = AwakeManager(
@@ -774,6 +775,7 @@ class BubbleController(
         hideBarsOnShow(key)
         main.removeCallbacks(barHide)
         expanded.setAwake(prefs.isAwake(key))
+        expanded.setAwakeAvailable(!awakeManager.sharesPhoneGroup)
         expanded.showApp(s, prefs.appPanelSize(key))
         expanded.setRestartVisible(displayMonitor.isStalled(key))
         if (checkAlive) verifyAlive(s)

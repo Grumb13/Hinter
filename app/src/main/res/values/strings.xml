@@ -8,6 +8,7 @@
     <!-- Main screen -->
     <string name="main_setup_title">Setup</string>
     <string name="main_running_title">In the bubble now</string>
+    <string name="awake_not_possible">Not possible on this phone: the bubble sleeps with the screen.</string>
     <string name="main_running_fps">%1$d fps</string>
     <string name="main_running_fps_unknown">– fps</string>
     <string name="main_running_fps_unknown_desc">not measured yet</string>

@@ -43,7 +43,9 @@ internal class DisplayMonitor(
     private val onRefreshRings: () -> Unit,
     private val onEnsureHandle: (why: String) -> Unit,
     private val log: (String) -> Unit,
-    private val toast: (String) -> Unit
+    private val toast: (String) -> Unit,
+    /** 1.6.9: the power group Android gave a new bubble display (null = not found). */
+    private val onDisplayGroup: (Int?) -> Unit = {},
 ) {
     private val diagIo: ExecutorService = Executors.newSingleThreadExecutor()
     private val wakeIo: ExecutorService = Executors.newSingleThreadExecutor()
@@ -255,7 +257,10 @@ internal class DisplayMonitor(
         try {
             diagIo.execute {
                 val info = shellOrNull("/system/bin/dumpsys display")?.let { DisplayDiag.display(it, id) }
-                main.post { log("display $id ($key): ${info?.text(id) ?: "not found in dumpsys display"}") }
+                main.post {
+                    log("display $id ($key): ${info?.text(id) ?: "not found in dumpsys display"}")
+                    onDisplayGroup(info?.groupId)
+                }
             }
         } catch (_: Exception) {
         }
