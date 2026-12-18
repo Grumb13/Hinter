@@ -13,6 +13,16 @@
     <string name="main_action_open">Open</string>
     <string name="main_action_allow">Allow</string>
     <string name="main_show_bubble">Show bubble</string>
+    <string name="main_orb_on">ON</string>
+    <string name="main_orb_off">OFF</string>
+    <string name="main_hero_on">The bubble is on</string>
+    <string name="main_hero_off">The bubble is off</string>
+    <string name="main_hero_tap_start">Tap to start</string>
+    <string name="main_hero_tap_stop">Tap to stop</string>
+    <string name="main_needs_setup_below">Finish the setup below first.</string>
+    <string name="main_setup_all_set">✓ Shizuku · ✓ Permission · ✓ Overlay</string>
+    <string name="main_setup_all_set_show">All set up. Tap to show the details.</string>
+    <string name="main_setup_all_set_hide">All set up. Tap to hide the details.</string>
     <string name="main_bubble_off">The bubble is off.</string>
     <string name="main_bubble_starting">Starting…</string>
     <string name="main_bubble_empty">Swipe inward from the edge handle to add an app.</string>

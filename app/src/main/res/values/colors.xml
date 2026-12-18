@@ -12,6 +12,8 @@
     <color name="accent">#FF2E3036</color>
     <color name="on_accent">#FFFFFFFF</color>
     <color name="live">#FF1F7A54</color>
+    <!-- 1.6.7: the Status orb's dot for an app with a frame-rate limit. -->
+    <color name="status_capped">#FFB7791F</color>
     <color name="emerald_container">#261F7A54</color>
     <color name="emerald_track">#FFCFD6D2</color>
     <color name="scrim">#99000000</color>

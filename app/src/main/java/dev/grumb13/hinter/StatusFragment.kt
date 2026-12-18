@@ -1,6 +1,7 @@
 package dev.grumb13.hinter
 
 import android.content.Intent
+import android.animation.ValueAnimator
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
@@ -14,21 +15,23 @@ import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import dev.grumb13.hinter.Utils.Companion.isShizukuAllowed
 import dev.grumb13.hinter.Utils.Companion.isShizukuSetup
 import dev.grumb13.hinter.Utils.Companion.miuiRequirements
+import dev.grumb13.hinter.bubble.AnimSpeed
 import dev.grumb13.hinter.services.BubbleSwitch
 import dev.grumb13.hinter.services.ExtendService
 import rikka.shizuku.Shizuku
 
-/** Setup readiness and the main bubble switch on the Status tab. */
+/** Setup readiness and the bubble's on/off orb (1.6.7) on the Status tab. */
 class StatusFragment : Fragment(R.layout.fragment_status) {
     private val prefs by lazy { Prefs(requireContext().applicationContext) }
     private val main = Handler(Looper.getMainLooper())
     private var refreshTicks = 0
     private var pollRunnable: Runnable? = null
     private var turnOffDialog: androidx.appcompat.app.AlertDialog? = null
+    /** 1.6.7: the setup rows while everything is ready are folded into one line until tapped. */
+    private var setupOpen = false
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
         if (result == PackageManager.PERMISSION_GRANTED) main.post {
@@ -72,6 +75,14 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         view.findViewById<TextView>(R.id.versionText).text =
             getString(R.string.main_version, appVersionName())
         TabInsets.apply(view.findViewById(R.id.statusRoot))
+        view.findViewById<PowerOrbView>(R.id.bubbleOrb).onToggle = {
+            val orb = view.findViewById<PowerOrbView>(R.id.bubbleOrb)
+            if (orb.isEnabled) onSwitch(!orb.isOn)
+        }
+        view.findViewById<View>(R.id.setupSummary).setOnClickListener {
+            setupOpen = !setupOpen
+            refresh()
+        }
     }
 
     override fun onResume() {
@@ -131,12 +142,39 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             }
         }
 
-        val bubbleSwitch = root.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
-        bubbleSwitch.setOnCheckedChangeListener(null)
-        bubbleSwitch.isEnabled = ready()
-        bubbleSwitch.isChecked = prefs.bubbleEnabled && ready()
-        bubbleSwitch.setOnCheckedChangeListener { _, checked -> onSwitch(checked) }
-        root.findViewById<TextView>(R.id.bubbleStatus).text = statusText()
+        val ready = ready()
+        val on = prefs.bubbleEnabled && ready
+        val orb = root.findViewById<PowerOrbView>(R.id.bubbleOrb)
+        orb.isEnabled = ready
+        orb.isOn = on
+        orb.animate = prefs.look.anim != AnimSpeed.OFF && ValueAnimator.areAnimatorsEnabled()
+        orb.dots = if (on) ExtendService.instance?.controller?.statusDots().orEmpty() else emptyList()
+        root.findViewById<TextView>(R.id.bubbleHeadline)
+            .setText(if (on) R.string.main_hero_on else R.string.main_hero_off)
+        // Only while on (apps running, starting): off and "finish the setup" are said by the lines around it.
+        root.findViewById<TextView>(R.id.bubbleStatus).apply {
+            text = statusText()
+            visibility = if (on) View.VISIBLE else View.GONE
+        }
+        root.findViewById<TextView>(R.id.bubbleHint).setText(when {
+            !ready -> R.string.main_needs_setup_below
+            on -> R.string.main_hero_tap_stop
+            else -> R.string.main_hero_tap_start
+        })
+        refreshSetupFold(root, isShizukuSetup() && isShizukuAllowed() && Settings.canDrawOverlays(requireContext()))
+    }
+
+    /** 1.6.7: all three ready = one line ("All set"), the rows on a tap; anything missing shows the rows. */
+    private fun refreshSetupFold(root: View, allReady: Boolean) {
+        val summary = root.findViewById<View>(R.id.setupSummary)
+        val rows = root.findViewById<View>(R.id.setupRows)
+        summary.visibility = if (allReady) View.VISIBLE else View.GONE
+        rows.visibility = if (!allReady || setupOpen) View.VISIBLE else View.GONE
+        root.findViewById<TextView>(R.id.setupSummaryText).text = getString(R.string.main_setup_all_set)
+        root.findViewById<TextView>(R.id.setupSummaryChevron).text = if (setupOpen) "\u25B4" else "\u25BE"
+        summary.contentDescription = getString(
+            if (setupOpen) R.string.main_setup_all_set_hide else R.string.main_setup_all_set_show
+        )
     }
 
     private fun statusText(): String {

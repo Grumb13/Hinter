@@ -58,6 +58,48 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- 1.6.7: the bubble's on/off button (Marco's choice A, the orb). -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+            <dev.grumb13.hinter.PowerOrbView
+                    android:id="@+id/bubbleOrb"
+                    android:layout_width="212dp"
+                    android:layout_height="212dp"
+                    android:contentDescription="@string/main_show_bubble"/>
+
+            <TextView
+                    android:id="@+id/bubbleHeadline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="18sp"
+                    android:textStyle="bold"/>
+
+            <TextView
+                    android:id="@+id/bubbleStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="13sp"/>
+
+            <TextView
+                    android:id="@+id/bubbleHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="13sp"/>
+        </LinearLayout>
+
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -86,57 +128,46 @@
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="6dp">
 
-                <include android:id="@+id/rowShizukuRunning" layout="@layout/item_setup_row"/>
-                <include android:id="@+id/rowShizukuPermission" layout="@layout/item_setup_row"/>
-                <include android:id="@+id/rowOverlay" layout="@layout/item_setup_row"/>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="@color/surface"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeWidth="0dp">
-
-            <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="16dp">
-
+                <!-- 1.6.7: everything ready = one line; tap it for the rows. -->
                 <LinearLayout
-                        android:layout_width="0dp"
+                        android:id="@+id/setupSummary"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:background="?android:attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal">
 
                     <TextView
-                            android:layout_width="wrap_content"
+                            android:id="@+id/setupSummaryText"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="@string/main_show_bubble"
+                            android:layout_weight="1"
                             android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="18sp"
-                            android:textStyle="bold"/>
+                            android:textSize="15sp"/>
 
                     <TextView
-                            android:id="@+id/bubbleStatus"
+                            android:id="@+id/setupSummaryChevron"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
+                            android:layout_marginStart="8dp"
+                            android:importantForAccessibility="no"
                             android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="13sp"/>
+                            android:textSize="18sp"/>
                 </LinearLayout>
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/bubbleSwitch"
-                        android:layout_width="wrap_content"
+                <LinearLayout
+                        android:id="@+id/setupRows"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/main_show_bubble"/>
+                        android:orientation="vertical">
+
+                    <include android:id="@+id/rowShizukuRunning" layout="@layout/item_setup_row"/>
+                    <include android:id="@+id/rowShizukuPermission" layout="@layout/item_setup_row"/>
+                    <include android:id="@+id/rowOverlay" layout="@layout/item_setup_row"/>
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
