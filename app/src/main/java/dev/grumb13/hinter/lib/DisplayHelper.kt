@@ -297,6 +297,34 @@ class DisplayHelper {
                 var cutoutUnavailable: String? = null
                 var cutoutError: String? = null
 
+                // Anti-sleep where this phone keeps bubble displays in the phone screen's
+                // power group (separate_timeouts: Samsung One UI, the emulator): there only
+                // a VirtualDevice's display gets a group of its own (VirtualDeviceDisplays).
+                // Anywhere else, or when it fails, the display is made as before.
+                var deviceNote: String? = null
+                if (alwaysUnlocked) {
+                    val (shared, why) = VirtualDeviceDisplays.sharesPhoneGroup(activeDisplays.keys.toList())
+                    if (shared) {
+                        try {
+                            val (vd, report) = VirtualDeviceDisplays.create(
+                                name, width, height, dpi, surface, flagFallbacks.first(), cutout
+                            )
+                            val id = vd.display.displayId
+                            synchronized(displayLock) {
+                                activeDisplays[id] = vd
+                                activeSurfaces[id] = surface
+                                creationReports[id] = "$report ($why)"
+                            }
+                            ownedSurface = null
+                            android.util.Log.d("HinterDebug", "Created VirtualDevice display $id: $report ($why)")
+                            return id
+                        } catch (t: Throwable) {
+                            deviceNote = "VIRTUAL_DEVICE failed (${t.javaClass.simpleName}: ${t.message?.take(160)}; $why), made the usual way"
+                            android.util.Log.w("HinterDebug", deviceNote)
+                        }
+                    }
+                }
+
                 for (flags in flagFallbacks) {
                     var vd: VirtualDisplay? = null
                     var path = "legacy"
@@ -323,7 +351,9 @@ class DisplayHelper {
                                 vd = null
                                 continue // OEM bug: returned primary display
                             }
-                            val report = cutoutReport(vd, path, flags, cutout, cutoutWhy, cutoutUnavailable ?: cutoutError)
+                            val report = listOfNotNull(
+                                deviceNote, cutoutReport(vd, path, flags, cutout, cutoutWhy, cutoutUnavailable ?: cutoutError)
+                            ).joinToString("; ")
                             synchronized(displayLock) {
                                 activeDisplays[id] = vd
                                 activeSurfaces[id] = surface
@@ -473,6 +503,8 @@ class DisplayHelper {
                 surfaceToRelease = activeSurfaces.remove(displayId)
                 creationReports.remove(displayId)
             }
+            // A VirtualDevice display: its device goes once the display is released.
+            VirtualDeviceDisplays.closeFor(displayId)
             releaseQuietly(surfaceToRelease)
             // The caller still learns that the release itself failed.
             failure?.let { throw it }
@@ -499,6 +531,7 @@ class DisplayHelper {
                     creationReports.remove(id)
                 }
             }
+            VirtualDeviceDisplays.closeAll()
             surfacesToRelease.forEach { releaseQuietly(it) }
             return count
         }

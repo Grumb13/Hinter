@@ -251,7 +251,10 @@ class BubbleController(
         onEnsureHandle = ::ensureHandle,
         log = ::log,
         toast = ::toast,
-        onDisplayGroup = { group -> if (awakeManager.noteDisplayGroup(group)) expanded.setAwakeAvailable(false) }
+        // 1.7: an ordinary bubble display in the phone screen's group (0) no longer
+        // greys the moon: there its display is made through a VirtualDevice, which has
+        // a group of its own. Only the moon's own display in group 0 does (syncAwake).
+        onDisplayGroup = { _ -> }
     )
 
     private val awakeManager: AwakeManager = AwakeManager(
