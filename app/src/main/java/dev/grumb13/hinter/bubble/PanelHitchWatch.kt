@@ -9,6 +9,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 1.6.5 "hak-detektiv": while the panel shows an app, finds out WHY Hinter's
@@ -35,61 +36,65 @@ class PanelHitchWatch {
     data class Pause(val atWallMs: Long, val ms: Long, val kind: Kind, val where: String)
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var thread: HandlerThread? = null
-    private var bg: Handler? = null
-
-    // Written on bg only, except where noted.
-    private var pingSentAt = 0L
-    private var pingWaitNs = -1L
-    private var pingPending = false
-    private var sampledStack: Array<StackTraceElement>? = null
-    private var sampledState: Char = '?'
-    private val pauses = ArrayList<Pause>()
-    private var startedAt = 0L
+    private var session: Session? = null
 
     private val uiTid = Process.myPid() // the main thread's tid is the process id
 
-    private val tick = object : Runnable {
-        override fun run() {
-            val h = bg ?: return
-            val now = SystemClock.uptimeMillis()
-            if (!pingPending) {
-                pingPending = true
-                pingSentAt = now
-                pingWaitNs = runQueueWaitNs(uiTid)
-                sampledStack = null
-                val sent = now
-                mainHandler.post {
-                    val answered = SystemClock.uptimeMillis()
-                    bg?.post { onAnswer(sent, answered) }
-                }
-            } else if (sampledStack == null && now - pingSentAt >= PAUSE_MS) {
-                // The UI thread is late: look at what it does, once per pause.
-                sampledStack = try {
-                    Looper.getMainLooper().thread.stackTrace
-                } catch (_: Throwable) {
-                    emptyArray()
-                }
-                sampledState = threadState(uiTid)
-            }
-            h.postDelayed(this, PING_MS)
-        }
-    }
+    /** What has been counted so far; replaced whole (never changed), so the UI thread reads it without waiting. */
+    private class Snapshot(val kept: List<Pause>, val total: Int, val counts: Map<Kind, Int>)
 
-    private fun onAnswer(sent: Long, answered: Long) {
-        if (!pingPending || sent != pingSentAt) return
-        pingPending = false
-        val ms = answered - sent
-        if (ms < PAUSE_MS) return
-        val waitNs = runQueueWaitNs(uiTid).let { end -> if (end >= 0 && pingWaitNs >= 0) end - pingWaitNs else -1L }
-        val stack = sampledStack ?: emptyArray()
-        val kind = classify(ms, waitNs, stack.map { "${it.className}.${it.methodName}" }, sampledState)
-        totalCount++
-        kindCounts[kind] = (kindCounts[kind] ?: 0) + 1
-        pauses += Pause(System.currentTimeMillis() - (SystemClock.uptimeMillis() - sent), ms, kind, where(stack))
-        if (pauses.size > MAX_KEPT) {
-            pauses.sortByDescending { it.ms }
-            while (pauses.size > MAX_KEPT) pauses.removeAt(pauses.lastIndex)
+    /**
+     * One watch, from [start] to [stop], on its own thread. Its fields are touched on
+     * that thread only, except [snapshot] (read by [stop] on the UI thread).
+     * 1.6.7: [stop] no longer waits for this thread. It used to wait up to 200 ms on
+     * the UI thread at every app switch - the moment a hitch shows most.
+     */
+    private inner class Session(val thread: HandlerThread, val bg: Handler, val startedAt: Long) {
+        val snapshot = AtomicReference(Snapshot(emptyList(), 0, emptyMap()))
+        private var pingSentAt = 0L
+        private var pingWaitNs = -1L
+        private var pingPending = false
+        private var sampledStack: Array<StackTraceElement>? = null
+        private var sampledState: Char = '?'
+
+        val tick: Runnable = object : Runnable {
+            override fun run() {
+                val now = SystemClock.uptimeMillis()
+                if (!pingPending) {
+                    pingPending = true
+                    pingSentAt = now
+                    pingWaitNs = runQueueWaitNs(uiTid)
+                    sampledStack = null
+                    val sent = now
+                    mainHandler.post {
+                        val answered = SystemClock.uptimeMillis()
+                        bg.post { onAnswer(sent, answered) }
+                    }
+                } else if (sampledStack == null && now - pingSentAt >= PAUSE_MS) {
+                    // The UI thread is late: look at what it does, once per pause.
+                    sampledStack = try {
+                        Looper.getMainLooper().thread.stackTrace
+                    } catch (_: Throwable) {
+                        emptyArray()
+                    }
+                    sampledState = threadState(uiTid)
+                }
+                bg.postDelayed(this, PING_MS)
+            }
+        }
+
+        private fun onAnswer(sent: Long, answered: Long) {
+            if (!pingPending || sent != pingSentAt) return
+            pingPending = false
+            val ms = answered - sent
+            if (ms < PAUSE_MS) return
+            val waitNs = runQueueWaitNs(uiTid).let { end -> if (end >= 0 && pingWaitNs >= 0) end - pingWaitNs else -1L }
+            val stack = sampledStack ?: emptyArray()
+            val kind = classify(ms, waitNs, stack.map { "${it.className}.${it.methodName}" }, sampledState)
+            val old = snapshot.get()
+            var kept = old.kept + Pause(System.currentTimeMillis() - (SystemClock.uptimeMillis() - sent), ms, kind, where(stack))
+            if (kept.size > MAX_KEPT) kept = kept.sortedByDescending { it.ms }.take(MAX_KEPT)
+            snapshot.set(Snapshot(kept, old.total + 1, old.counts + (kind to (old.counts[kind] ?: 0) + 1)))
         }
     }
 
@@ -97,48 +102,24 @@ class PanelHitchWatch {
     fun start() {
         stop()
         val t = HandlerThread("hinter-hitch-watch", Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }
-        thread = t
-        val h = Handler(t.looper)
-        bg = h
-        h.post {
-            pauses.clear()
-            totalCount = 0
-            kindCounts.clear()
-            pingPending = false
-            startedAt = SystemClock.uptimeMillis()
-        }
-        h.postDelayed(tick, PING_MS)
+        val s = Session(t, Handler(t.looper), SystemClock.uptimeMillis())
+        session = s
+        s.bg.postDelayed(s.tick, PING_MS)
     }
 
     /**
      * Stops watching and returns the summary for the panel line, or null when it
-     * was not running. Waits at most 200 ms for the watch thread. Main thread.
+     * was not running. Never waits for the watch thread (a pause still being
+     * measured right now is left out). Main thread.
      */
     fun stop(): String? {
-        val t = thread ?: return null
-        val h = bg
-        thread = null
-        bg = null
-        var result: String? = null
-        if (h != null) {
-            val done = java.util.concurrent.CountDownLatch(1)
-            h.removeCallbacksAndMessages(null)
-            h.post {
-                result = summarize(pauses.toList(), SystemClock.uptimeMillis() - startedAt, totalCount, HashMap(kindCounts))
-                done.countDown()
-            }
-            try {
-                done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)
-            } catch (_: InterruptedException) {
-            }
-        }
-        t.quitSafely()
-        return result
+        val s = session ?: return null
+        session = null
+        s.bg.removeCallbacksAndMessages(null)
+        s.thread.quitSafely()
+        val snap = s.snapshot.get()
+        return summarize(snap.kept, SystemClock.uptimeMillis() - s.startedAt, snap.total, snap.counts)
     }
-
-    // Every pause counts here; [pauses] only keeps the worst [MAX_KEPT]. bg thread.
-    private var totalCount = 0
-    private val kindCounts = HashMap<Kind, Int>()
 
     companion object {
         const val PING_MS = 100L
