@@ -19,6 +19,16 @@ class RootService() : IRootService.Stub() {
 
     init {
         Log.i("RootService", "Service started! PID=${android.os.Process.myPid()} UID=${android.os.Process.myUid()}")
+        // 1.7.0: HinterApplication never runs in this process, so the hidden-API exemption
+        // the engine's reflection relies on (display cutout, input, groups, task moves,
+        // Recents, VirtualDevice) was missing here; today it works only because the shell
+        // uid is not enforced. Before any engine class loads. A failure changes nothing.
+        try {
+            val ok = org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("")
+            Log.i("RootService", "hidden API exemption: ${if (ok) "set" else "refused"}")
+        } catch (t: Throwable) {
+            Log.w("RootService", "hidden API exemption failed: ${t.javaClass.simpleName}: ${t.message}")
+        }
     }
 
     constructor(context: Context) : this() {
