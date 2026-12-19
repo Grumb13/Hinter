@@ -9,6 +9,7 @@ package dev.grumb13.hinter.services
  * Shapes (argv, split on whitespace as Runtime.exec(String) does):
  * - /system/bin/dumpsys display | power | window displays | activity activities
  * - /system/bin/dumpsys activity processes <pkg>
+ * - /system/bin/dumpsys SurfaceFlinger --scheduler (1.7.0: is a frame-rate limit in place)
  * - /system/bin/pidof <pkg>
  * - /system/bin/ps -T -p <pid> -o TID,S,WCHAN,CMD
  * - /system/bin/cmd game list-modes|reset <pkg>
@@ -18,6 +19,8 @@ package dev.grumb13.hinter.services
  * - /system/bin/cmd power set-wakelock acquire|release -d <display> SCREEN_BRIGHT_WAKE_LOCK
  * - /system/bin/cmd power wakeup --display-id <display>
  * - /system/bin/am force-stop <pkg>
+ * - /system/bin/cmd appops get <pkg> PLAY_AUDIO (1.7.0: Mute hidden apps)
+ * - /system/bin/cmd appops set <pkg> PLAY_AUDIO allow|ignore|deny|foreground
  *
  * Display ids must be bubble displays (> 0), never the phone's own screen.
  * A new command in the app needs its shape here, or it is refused (and logged).
@@ -26,6 +29,8 @@ internal object CommandPolicy {
     private val PKG = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
     private val WHITESPACE = Regex("\\s+")
     private val GAME_MODES = setOf("standard", "performance", "battery")
+    private val AUDIO_MODES = setOf("allow", "ignore", "deny", "foreground")
+    private const val AUDIO_OP = "PLAY_AUDIO"
     private const val WAKE_LOCK_TYPE = "SCREEN_BRIGHT_WAKE_LOCK"
 
     /** Splits [cmd] the way Runtime.exec(String) does (on whitespace). */
@@ -50,7 +55,8 @@ internal object CommandPolicy {
 
     private fun dumpsys(a: List<String>): Boolean = when (a.size) {
         2 -> a[1] == "display" || a[1] == "power"
-        3 -> (a[1] == "window" && a[2] == "displays") || (a[1] == "activity" && a[2] == "activities")
+        3 -> (a[1] == "window" && a[2] == "displays") || (a[1] == "activity" && a[2] == "activities") ||
+            (a[1] == "SurfaceFlinger" && a[2] == "--scheduler")
         4 -> a[1] == "activity" && a[2] == "processes" && pkg(a[3])
         else -> false
     }
@@ -69,6 +75,11 @@ internal object CommandPolicy {
                 else -> false
             }
             "wakeup" -> a.size == 5 && a[3] == "--display-id" && positive(a[4])
+            else -> false
+        }
+        "appops" -> when (a.getOrNull(2)) {
+            "get" -> a.size == 5 && pkg(a[3]) && a[4] == AUDIO_OP
+            "set" -> a.size == 6 && pkg(a[3]) && a[4] == AUDIO_OP && a[5] in AUDIO_MODES
             else -> false
         }
         else -> false

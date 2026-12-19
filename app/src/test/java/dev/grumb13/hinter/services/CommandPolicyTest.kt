@@ -29,7 +29,11 @@ class CommandPolicyTest {
         AwakeLocks.acquire(7),
         AwakeLocks.release(7),
         BubbleWake.command(7),
-        "/system/bin/am force-stop $pkg"
+        "/system/bin/am force-stop $pkg",
+        "/system/bin/dumpsys SurfaceFlinger --scheduler",
+        "/system/bin/cmd appops get $pkg PLAY_AUDIO",
+        "/system/bin/cmd appops set $pkg PLAY_AUDIO ignore",
+        "/system/bin/cmd appops set $pkg PLAY_AUDIO allow"
     )
 
     @Test
@@ -53,7 +57,14 @@ class CommandPolicyTest {
             "/system/bin/am force-stop",
             "/system/bin/settings put global adb_enabled 0",
             "/system/bin/../bin/sh",
-            "/system/bin/ps -A"
+            "/system/bin/ps -A",
+            "/system/bin/dumpsys SurfaceFlinger",
+            "/system/bin/dumpsys SurfaceFlinger --latency",
+            "/system/bin/cmd appops set $pkg CAMERA allow",
+            "/system/bin/cmd appops set $pkg PLAY_AUDIO default extra",
+            "/system/bin/cmd appops set $pkg PLAY_AUDIO default",
+            "/system/bin/cmd appops reset $pkg",
+            "/system/bin/cmd appops get android..x PLAY_AUDIO"
         ).forEach { assertNotNull(it, CommandPolicy.refusal(it)) }
     }
 
