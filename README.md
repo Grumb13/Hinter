@@ -40,6 +40,16 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 
 > **Why Shizuku?** Creating trusted touch-enabled virtual displays, moving live tasks across displays, injecting touch input, and holding per-display wake locks require Android `shell` (ADB) or `root` privileges.
 
+### Tested on
+
+| Phone | Android | Notes |
+|---|---|---|
+| Google Pixel 11 Pro XL | 17 | Main test phone. |
+| Samsung Galaxy S25 Ultra (One UI) | 17 | Anti-sleep runs through Android's VirtualDevice API. Samsung's game service can switch a game's mode by itself, which drops a frame-rate limit until Hinter sets it again (within about 20 s). |
+| Android Emulator (Pixel profile) | 17 | Used for every release: gesture and 3-button navigation, several screen sizes. |
+
+Other phones may work but are untested. Phone makers stop background apps in their own ways; the Status screen shows tips for Samsung, Xiaomi and OPPO/OnePlus/realme phones. If Hinter misbehaves on your phone, open a **[Device report](https://github.com/Grumb13/Hinter/issues/new?template=device_report.yml)** and attach the exported log (Logs → Export): its first lines and the `[Device]` line say what your phone offers Hinter.
+
 ---
 
 ## Installation
