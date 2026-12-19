@@ -24,14 +24,25 @@ object LogExport {
      * sorts by time. Extra lines of a multi-line message (stack traces) are
      * indented so every entry still starts with its timestamp.
      */
-    fun format(entries: Map<String, String>, header: String): String {
+    fun format(entries: Map<String, String>, header: String, tapPositions: Boolean = false): String {
         val sb = StringBuilder()
         if (header.isNotEmpty()) sb.append(header.trimEnd()).append("\n\n")
         for (key in entries.keys.sorted()) {
-            sb.append(lineOf(key, entries.getValue(key))).append('\n')
+            val line = lineOf(key, entries.getValue(key))
+            sb.append(if (tapPositions) line else withoutTapPosition(line)).append('\n')
         }
         return sb.toString()
     }
+
+    // TouchInjector's "tap N/40 on display D at (x, y) of WxH" (only written while the
+    // troubleshooting switch was on); without the position it reads "… display D (WxH)".
+    private val TAP_AT = Regex("""(\btap \d+/\d+ on display \d+) at \(-?\d+, -?\d+\) of (\d+x\d+)""")
+
+    /**
+     * 1.7.0: an export leaves tap positions out unless asked for: lines written while
+     * "Log tap positions" was on keep them in the store, and an export may go public.
+     */
+    fun withoutTapPosition(line: String): String = TAP_AT.replace(line, "$1 ($2)")
 
     fun lineOf(key: String, value: String): String {
         val sep = key.lastIndexOf('|')

@@ -6,6 +6,28 @@ import java.util.Calendar
 
 class LogExportTest {
 
+    private val tapLine = mapOf(
+        "2026-12-19 10:00:00.000|i" to "[Bubble] tap 3/40 on display 12 at (812, 2401) of 1440x3120: DOWN=ok (3 ms), UP=ok (2 ms)"
+    )
+
+    @Test
+    fun tapPositionsAreLeftOutByDefault() {
+        val text = LogExport.format(tapLine, "")
+        assertEquals(
+            "2026-12-19 10:00:00.000 I [Bubble] tap 3/40 on display 12 (1440x3120): DOWN=ok (3 ms), UP=ok (2 ms)\n",
+            text
+        )
+    }
+
+    @Test
+    fun tapPositionsStayOnlyWhenAskedFor() {
+        val text = LogExport.format(tapLine, "", tapPositions = true)
+        assertEquals(
+            "2026-12-19 10:00:00.000 I [Bubble] tap 3/40 on display 12 at (812, 2401) of 1440x3120: DOWN=ok (3 ms), UP=ok (2 ms)\n",
+            text
+        )
+    }
+
     @Test
     fun linesAreOldestFirstWithLevelLetter() {
         val entries = linkedMapOf(

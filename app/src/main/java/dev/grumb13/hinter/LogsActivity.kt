@@ -60,14 +60,15 @@ class LogsActivity : AppCompatActivity() {
     private lateinit var logAdapter: LogAdapter
 
     /** First lines of an exported log: app version, phone, Android version, what was exported. */
-    private fun exportHeader(now: Date, days: Int, lines: Int): String {
+    private fun exportHeader(now: Date, days: Int, lines: Int, taps: Boolean): String {
         val info = packageManager.getPackageInfo(packageName, 0)
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(now)
         return "Hinter ${info.versionName} (${info.longVersionCode}), " +
             "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
             // 1.7.0: the exact build and how Shizuku runs, for reports from phones not tested here.
             "Build ${Build.DISPLAY}, security patch ${Build.VERSION.SECURITY_PATCH}, ${DeviceCheck.shizukuUser()}\n" +
-            "Exported $stamp: last $days day(s), $lines lines, oldest first"
+            "Exported $stamp: last $days day(s), $lines lines, oldest first, " +
+            "tap positions ${if (taps) "included (Log tap positions is on)" else "left out"}"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,7 +130,9 @@ class LogsActivity : AppCompatActivity() {
                 try {
                     val now = Date()
                     val entries = logging.getLogsOf(days, false)
-                    val text = LogExport.format(entries, exportHeader(now, days, entries.size))
+                    // 1.7.0: tap positions only while the troubleshooting switch is on.
+                    val taps = Prefs(applicationContext).logTapPositions
+                    val text = LogExport.format(entries, exportHeader(now, days, entries.size, taps), tapPositions = taps)
                     val uri = LogExport.save(applicationContext, text, now)
                     val name = LogExport.fileName(now)
                     runOnUiThread {

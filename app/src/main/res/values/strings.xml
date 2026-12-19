@@ -100,7 +100,7 @@
     <string name="main_measure_hitches">Measure hitches in the panel</string>
     <string name="main_measure_hitches_desc">When an app leaves the panel, the Logs say why the panel paused: busy, waiting to draw, or no CPU time. About 10 tiny checks a second, only while the panel is open.</string>
     <string name="main_log_tap_positions">Log tap positions</string>
-    <string name="main_log_tap_positions_desc">Writes where you tap inside the bubble to the Logs, to find taps that do not reach the app. Exported logs then show those positions, which can give away a PIN or typed text. Turns itself off when the bubble stops.</string>
+    <string name="main_log_tap_positions_desc">Writes where you tap inside the bubble to the Logs, to find taps that do not reach the app. A log exported while this is on includes those positions, which can give away a PIN or typed text; other exports leave them out. Turns itself off when the bubble stops.</string>
     <string name="setup_ready">Ready</string>
     <string name="status_start_failed">Could not start the bubble: %1$s</string>
     <string name="status_open_failed">Could not open that screen on this device.</string>

@@ -28,7 +28,7 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 - **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
 - **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, an "In the bubble now" list on the Status screen (each app's current frame rate and any frame-rate limit, refreshed with the rings' existing 10 s check while the screen is open), stall detection with self-healing display recovery, a hitch watch that logs why the panel paused (on by default, only while the panel is open), searchable/exportable logs, and a Quick Settings toggle.
 - **Zero Telemetry, Zero Network Permission** — 100% local on-device. Hinter does not request `INTERNET` permission.
-- **Private Logs by Default** — Exported logs never contain where you tapped. Tap-position logging is a troubleshooting switch that turns itself off again when the bubble stops.
+- **Private Logs by Default** — Hinter never logs what you type, and by default not where you tap. Tap positions are logged only while the troubleshooting switch "Log tap positions" is on (it turns itself off when the bubble stops), and an export leaves them out unless that switch is still on; the export's header says which. An exported log does name the apps you used in the bubble.
 
 ---
 
