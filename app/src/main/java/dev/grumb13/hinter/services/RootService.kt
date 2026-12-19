@@ -396,7 +396,13 @@ class RootService() : IRootService.Stub() {
         for (d in delaysMs) {
             try {
                 watchdog.schedule(
-                    { RecentsExclusion.sync(ctx, DisplayHelper.activeDisplayIds()) },
+                    {
+                        val active = DisplayHelper.activeDisplayIds()
+                        // Released bubble displays never come back (ids are not
+                        // reused); the main screen's entry stays.
+                        lastTopByDisplay.keys.removeIf { it != 0 && it !in active }
+                        RecentsExclusion.sync(ctx, active)
+                    },
                     d, TimeUnit.MILLISECONDS,
                 )
             } catch (_: Exception) {
