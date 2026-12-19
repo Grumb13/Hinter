@@ -20,11 +20,13 @@ class AppMenuModelTest {
     }
 
     @Test
-    fun rows_with_global_and_four_or_more_values_split_global_onto_its_own_line() {
-        assertTrue(AppMenuModel.splitsGlobal(AppMenuModel.options(FpsPolicy.Kind.HIDDEN, null).size))
-        assertTrue(AppMenuModel.splitsGlobal(AppMenuModel.options(FpsPolicy.Kind.HOT, null).size))
-        assertFalse(AppMenuModel.splitsGlobal(AppMenuModel.options(FpsPolicy.Kind.PLAYING, null).size))
-        assertFalse(AppMenuModel.splitsGlobal(3))
+    fun every_row_starts_with_global_then_values_then_off() {
+        for (kind in FpsPolicy.Kind.entries) {
+            val o = AppMenuModel.options(kind, null)
+            assertEquals(null, o.first().value)
+            assertEquals(FpsPolicy.APP_OFF, o.last().value)
+            assertEquals(listOf(null) + kind.choices.toList() + FpsPolicy.APP_OFF, o.map { it.value })
+        }
     }
 
     @Test

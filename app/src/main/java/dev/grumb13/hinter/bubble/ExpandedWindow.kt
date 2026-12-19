@@ -486,6 +486,8 @@ class ExpandedWindow(
     private var appMenuState: AppMenuState? = null
     /** null = the menu sits above the dock; else the sidebar app it belongs to. */
     private var appMenuAnchor: String? = null
+    /** 1.7.0: the spring that grows/shrinks the menu out of its button. */
+    private var appMenuAnim: SpringAnimation? = null
     private var ownChoiceKeys: Set<String> = emptySet()
     private val awakeSwitch: AwakeSwitchView = AwakeSwitchView(ctx) {
         LookAndroid.tick(awakeSwitch, look)
@@ -809,7 +811,7 @@ class ExpandedWindow(
     // ---- 1.6.7: an app's own menu --------------------------------------------
 
 
-    val isAppMenuOpen: Boolean get() = appMenu.isVisible
+    val isAppMenuOpen: Boolean get() = appMenuState != null
 
     /** The app whose menu is open, or null. */
     val appMenuPkg: String? get() = if (isAppMenuOpen) appMenuState?.pkg else null
@@ -820,19 +822,32 @@ class ExpandedWindow(
     /** Opens [state]'s menu above the dock ([anchorKey] null) or beside that app in the sidebar. */
     fun showAppMenu(state: AppMenuState, anchorKey: String?) {
         if (!isShowing || hiding) return
+        cancelAppMenuAnim()
         appMenuState = state
         appMenuAnchor = anchorKey
         appMenu.bind(state, look, palette)
         appMenu.visibility = View.VISIBLE
         appMenuShield.visibility = View.VISIBLE
         placeAppMenu()
-        appMenu.animate().cancel()
         if (animationsDisabled()) {
-            appMenu.alpha = 1f; appMenu.scaleX = 1f; appMenu.scaleY = 1f
+            applyAppMenuScale(1f)
         } else {
-            appMenu.alpha = 0f; appMenu.scaleX = 0.92f; appMenu.scaleY = 0.92f
-            appMenu.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(look.anim.durationMillis(160L)).setInterpolator(CALM).start()
+            // 1.7.0 (user, 19/12): grows out of the App button (or the sidebar row) on a
+            // spring, from a low wide droplet up to the card - closes the same way.
+            applyAppMenuScale(0f)
+            val anim = SpringAnimation(FloatValueHolder(0f)).apply {
+                setSpring(SpringForce(1f)
+                    .setStiffness(look.anim.scaleSpringStiffness(APP_MENU_OPEN_STIFFNESS))
+                    .setDampingRatio(APP_MENU_OPEN_DAMPING))
+                setStartValue(0f)
+                addUpdateListener { _, v, _ -> applyAppMenuScale(v) }
+                addEndListener { a, canceled, _, _ ->
+                    if (!canceled) applyAppMenuScale(1f)
+                    if (appMenuAnim === a) appMenuAnim = null
+                }
+                start()
+            }
+            appMenuAnim = anim
         }
     }
 
@@ -847,13 +862,55 @@ class ExpandedWindow(
     /** Closes the app menu; true when one was open. */
     fun hideAppMenu(): Boolean {
         if (!isAppMenuOpen) return false
-        appMenu.animate().cancel()
-        appMenu.visibility = View.GONE
-        appMenuShield.visibility = View.GONE
+        cancelAppMenuAnim()
         appMenuState = null
         appMenuAnchor = null
+        if (animationsDisabled() || hiding || !isShowing) {
+            appMenu.visibility = View.GONE
+            appMenuShield.visibility = View.GONE
+            applyAppMenuScale(1f)
+            return true
+        }
+        // Keep the shield up while it shrinks back into its button, so a tap during the
+        // close cannot reach the game underneath.
+        val from = appMenuProgress()
+        val anim = SpringAnimation(FloatValueHolder(from)).apply {
+            setSpring(SpringForce(0f)
+                .setStiffness(look.anim.scaleSpringStiffness(APP_MENU_CLOSE_STIFFNESS))
+                .setDampingRatio(APP_MENU_CLOSE_DAMPING))
+            setStartValue(from)
+            addUpdateListener { _, v, _ -> applyAppMenuScale(v) }
+            addEndListener { a, canceled, _, _ ->
+                if (!canceled) finishAppMenuClose()
+                if (appMenuAnim === a) appMenuAnim = null
+            }
+            start()
+        }
+        appMenuAnim = anim
         return true
     }
+
+    private fun cancelAppMenuAnim() {
+        appMenuAnim?.cancel()
+        appMenuAnim = null
+    }
+
+    private fun finishAppMenuClose() {
+        appMenu.visibility = View.GONE
+        appMenuShield.visibility = View.GONE
+        applyAppMenuScale(1f)
+    }
+
+    /** 0 = hidden/shrunk at the button, 1 = full size; the spring may pass 1 slightly. */
+    private fun applyAppMenuScale(t: Float) {
+        val v = t.coerceIn(0f, 1.04f)
+        appMenu.alpha = v.coerceAtMost(1f)
+        appMenu.scaleX = APP_MENU_SCALE_X + (1f - APP_MENU_SCALE_X) * v
+        appMenu.scaleY = APP_MENU_SCALE_Y + (1f - APP_MENU_SCALE_Y) * v
+    }
+
+    private fun appMenuProgress(): Float =
+        ((appMenu.scaleY - APP_MENU_SCALE_Y) / (1f - APP_MENU_SCALE_Y)).coerceIn(0f, 1f)
 
     /** The apps with own choices: a dot on their ring, and on the App button for the shown one. */
     fun setOwnChoices(keys: Set<String>) {
@@ -892,22 +949,28 @@ class ExpandedWindow(
         val h = appMenu.measuredHeight
         var left: Int
         var top: Int
+        var originX: Float
+        var originY: Float
         if (anchor == null) {
             val bar = posInRoot(manageBar)
             left = bar[0] + (manageBar.width - w) / 2
             top = bar[1] - h - ctx.dp(10)
-            appMenu.pivotX = w / 2f
-            appMenu.pivotY = h.toFloat()
+            // 1.7.0 (user, 19/12): the menu grows out of the App button, not the bar's centre.
+            val b = posInRoot(appBtn)
+            originX = if (appBtn.width > 0) b[0] + appBtn.width / 2f else bar[0] + manageBar.width / 2f
+            originY = if (appBtn.height > 0) b[1] + appBtn.height / 2f else bar[1] + barH / 2f
         } else {
             val item = posInRoot(anchor)
             val rowPos = posInRoot(row)
             left = if (alignRight) rowPos[0] - w - margin else rowPos[0] + row.width + margin
             top = item[1] + anchor.height / 2 - h / 2
-            appMenu.pivotX = if (alignRight) w.toFloat() else 0f
-            appMenu.pivotY = h / 2f
+            originX = item[0] + anchor.width / 2f
+            originY = item[1] + anchor.height / 2f
         }
         left = left.coerceIn(margin, (rootW - w - margin).coerceAtLeast(margin))
         top = top.coerceIn(insetTop + margin, (rootH - insetBottom - h - margin).coerceAtLeast(insetTop + margin))
+        appMenu.pivotX = originX - left
+        appMenu.pivotY = originY - top
         appMenu.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.LEFT).apply {
             leftMargin = left
             topMargin = top
@@ -3168,6 +3231,15 @@ class ExpandedWindow(
         const val COVER_AFTER_FIRST_FRAME_MS = 300L
         /** The cover is lifted after this long even when no frame came. */
         const val COVER_MAX_MS = 1500L
+
+        // 1.7.0 (user, 19/12): the app menu grows out of its button like a droplet and
+        // shrinks back into it; the spring may pass 1 a little for the liquid feel.
+        const val APP_MENU_OPEN_STIFFNESS = 520f
+        const val APP_MENU_OPEN_DAMPING = 0.72f
+        const val APP_MENU_CLOSE_STIFFNESS = 650f
+        const val APP_MENU_CLOSE_DAMPING = 0.92f
+        const val APP_MENU_SCALE_X = 0.58f
+        const val APP_MENU_SCALE_Y = 0.38f
 
         // ---- Lab: the transitions (notes/2026-12-11-animationer-mockup.html) ----
 

@@ -1231,8 +1231,8 @@ class BubbleController(
     /** 1.7.0 Settings → Performance → 60 Hz / Steady performance changed. */
     fun onPanelPowerSettingsChanged() {
         if (isShutDown) return
-        log("performance settings: 60 Hz while you play ${if (prefs.sixtyWhilePlaying) "on" else "off"}, " +
-            "steady performance ${if (prefs.steadyWhilePlaying) "on" else "off"}${if (steadySupported) "" else " (not supported here)"}")
+        log("performance settings: 60 Hz in the panel ${if (prefs.sixtyWhilePlaying) "on" else "off"}, " +
+            "steady performance in the panel ${if (prefs.steadyWhilePlaying) "on" else "off"}${if (steadySupported) "" else " (not supported here)"}")
         refreshPanelPower()
     }
 
@@ -1257,7 +1257,7 @@ class BubbleController(
     private fun fpsSettingsText(): String {
         fun v(kind: FpsPolicy.Kind) = FpsPolicy.describe(prefs.fpsRow(kind).limit)
         val own = registry.ordered().count { prefs.hasOwnChoices(it.pkg) }
-        return "hidden games ${v(FpsPolicy.Kind.HIDDEN)}, while you play ${v(FpsPolicy.Kind.PLAYING)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}" +
+        return "hidden games ${v(FpsPolicy.Kind.HIDDEN)}, another game open ${v(FpsPolicy.Kind.PLAYING)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}" +
             ", resolution in the bubble ${prefs.bubbleScalePercent} %" +
             if (own > 0) "; $own app(s) in the bubble with own choices" else ""
     }
@@ -1274,7 +1274,7 @@ class BubbleController(
     fun onAppFpsChanged(pkg: String) {
         if (isShutDown || registry.get(pkg) == null) return
         fun v(kind: FpsPolicy.Kind) = prefs.appFps(kind, pkg)?.let { if (it == FpsPolicy.APP_OFF) "off" else "$it fps" } ?: "settings"
-        log("own choices for $pkg: hidden ${v(FpsPolicy.Kind.HIDDEN)}, while you play ${v(FpsPolicy.Kind.PLAYING)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}")
+        log("own choices for $pkg: hidden ${v(FpsPolicy.Kind.HIDDEN)}, another game open ${v(FpsPolicy.Kind.PLAYING)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}")
         cancelPendingFpsCap(pkg)
         applyFpsLimit(pkg, shown = pkg == shownKey && expanded.isShowing && !pickerOpen)
     }

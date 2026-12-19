@@ -55,12 +55,6 @@ object AppMenuModel {
         listOf(AppMenuOption(null, own == null)) +
             kind.choices.map { AppMenuOption(it, own == it) } +
             AppMenuOption(FpsPolicy.APP_OFF, own == FpsPolicy.APP_OFF)
-
-    /**
-     * 1.7.0 (U6): rows with Global plus four or more values put Global on its own line.
-     * At 48 dp per pill six choices do not fit in one row, and "Global (…)" is wider than a value.
-     */
-    fun splitsGlobal(optionCount: Int): Boolean = optionCount > 4
 }
 
 /**
@@ -90,9 +84,8 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     private var look = LookSettings()
     private val bg = GradientDrawable()
 
-    // 1.7.0: the rows scroll under the header when the card is taller than the screen
-    // (a small phone with a game: Sound when hidden lay below the screen edge). Kept
-    // across bind(), so a choice in a lower row does not jump back to the top.
+    // 1.7.0 (U6): the rows scroll under the header when the card is taller than the screen.
+    // Kept across bind(), so a choice in a lower row does not jump back to the top.
     private val body = LinearLayout(ctx).apply { orientation = VERTICAL }
     private val scroll = ScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false
@@ -105,7 +98,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     init {
         orientation = VERTICAL
         val p = ctx.dp(12)
-        setPadding(p, ctx.dp(10), p, ctx.dp(8))
+        setPadding(p, ctx.dp(8), p, ctx.dp(6))
         background = bg
         elevation = ctx.dpF(14f)
         isClickable = true
@@ -148,7 +141,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         return section(title, note).apply {
             addView(pills(listOf(false, true).map { l ->
                 val label = ctx.getString(if (l) R.string.app_menu_landscape else R.string.app_menu_portrait)
-                Pill(label, l == landscape, wide = true, desc = "$title: $label") {
+                Pill(label, l == landscape, desc = "$title: $label") {
                     listener.onOrientation(state.pkg, l)
                 }
             }))
@@ -163,23 +156,23 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         val title = ctx.getString(labels.first)
         val onLabel = ctx.getString(labels.second)
         val offLabel = ctx.getString(labels.third)
-        val note = ctx.getString(
-            when {
-                !c.available -> R.string.app_menu_unavailable
-                c.own == null -> R.string.app_menu_follows
-                else -> R.string.app_menu_own
-            }
-        )
+        val globalLabel = if (c.global) onLabel else offLabel
+        val note = when {
+            !c.available -> ctx.getString(R.string.app_menu_unavailable)
+            c.own == null -> ctx.getString(R.string.app_menu_follows, globalLabel)
+            else -> ctx.getString(R.string.app_menu_own)
+        }
         return section(title, note).apply {
             val options = listOf<Boolean?>(null, true, false)
             addView(pills(options.map { v ->
                 val label = when (v) {
-                    null -> ctx.getString(R.string.app_menu_global, if (c.global) onLabel else offLabel)
+                    null -> ctx.getString(R.string.app_menu_global)
                     true -> onLabel
                     false -> offLabel
                 }
+                val desc = if (v == null) "$title: $label ($globalLabel)" else "$title: $label"
                 // 1.7.0: where the phone lacks it the row is shown but cannot be changed.
-                Pill(label, v == c.own, wide = v == null, desc = "$title: $label", enabled = c.available) {
+                Pill(label, v == c.own, desc = desc, enabled = c.available) {
                     listener.onToggle(pkg, t, v)
                 }
             }))
@@ -190,17 +183,20 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     /** Global (Settings' value) / 100 / 80 / 75 %. Read when the app is added, so it says so. */
     private fun scaleRow(state: AppMenuState): View {
         val title = ctx.getString(R.string.app_menu_resolution)
-        val note = ctx.getString(if (state.ownScale == null) R.string.app_menu_follows else R.string.app_menu_own)
+        val globalLabel = "${state.globalScale} %"
+        val note = if (state.ownScale == null) ctx.getString(R.string.app_menu_follows, globalLabel)
+        else ctx.getString(R.string.app_menu_own)
         return section(title, note).apply {
             val options = listOf<Int?>(null) + DisplayScale.CHOICES.toList()
             addView(pills(options.map { v ->
-                val label = if (v == null) ctx.getString(R.string.app_menu_global, "${state.globalScale} %") else "$v %"
-                Pill(label, v == state.ownScale, wide = v == null, desc = "$title: $label") {
+                val label = if (v == null) ctx.getString(R.string.app_menu_global) else "$v %"
+                val desc = if (v == null) "$title: $label ($globalLabel)" else "$title: $label"
+                Pill(label, v == state.ownScale, desc = desc) {
                     listener.onScale(state.pkg, v)
                 }
             }))
             addView(text(ctx.getString(R.string.app_menu_resolution_when), 10.5f, withAlpha(palette.text, 0x80)).apply {
-                setPadding(0, ctx.dp(5), 0, 0)
+                setPadding(0, ctx.dp(4), 0, 0)
             })
         }
     }
@@ -208,7 +204,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     private fun header(state: AppMenuState): View = LinearLayout(ctx).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, 0, 0, ctx.dp(6))
+        setPadding(0, 0, 0, ctx.dp(4))
         addView(ImageView(ctx).apply {
             setImageDrawable(state.icon)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -230,14 +226,14 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                     LookAndroid.tick(this, look)
                     listener.onReset(state.pkg)
                 }
-                // 1.7.0 (U6): a 48 dp touch target (was ~31 dp tall).
-            }, LayoutParams(LayoutParams.WRAP_CONTENT, ctx.dp(48)))
+                // 1.7.0 (U6): a 48 dp wide touch target; compact height (user, 19/12).
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, ctx.dp(36)))
         }
     }
 
     private fun sizeRow(pkg: String, size: PanelSize): View = section(ctx.getString(R.string.app_menu_panel_size), null).apply {
         addView(pills(PanelSize.entries.map { s ->
-            Pill(s.shortLabel, s == size, wide = false, desc = ctx.getString(R.string.app_menu_size_desc, s.shortLabel)) {
+            Pill(s.shortLabel, s == size, desc = ctx.getString(R.string.app_menu_size_desc, s.shortLabel)) {
                 listener.onPanelSize(pkg, s)
             }
         }))
@@ -246,15 +242,18 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     private fun fpsRow(state: AppMenuState, kind: FpsPolicy.Kind, title: String): View {
         val own = state.own[kind]
         val global = state.global[kind] ?: kind.default
-        val note = ctx.getString(if (own == null) R.string.app_menu_follows else R.string.app_menu_own)
+        val globalLabel = global.limit?.toString() ?: ctx.getString(R.string.app_menu_off)
+        val note = if (own == null) ctx.getString(R.string.app_menu_follows, globalLabel)
+        else ctx.getString(R.string.app_menu_own)
         return section(title, note).apply {
             addView(pills(AppMenuModel.options(kind, own).map { o ->
                 val label = when (o.value) {
-                    null -> ctx.getString(R.string.app_menu_global, global.limit?.toString() ?: ctx.getString(R.string.app_menu_off))
+                    null -> ctx.getString(R.string.app_menu_global)
                     FpsPolicy.APP_OFF -> ctx.getString(R.string.app_menu_off)
                     else -> o.value.toString()
                 }
-                Pill(label, o.selected, wide = o.value == null, desc = "$title: $label") {
+                val desc = if (o.value == null) "$title: $label ($globalLabel)" else "$title: $label"
+                Pill(label, o.selected, desc = desc) {
                     listener.onPick(state.pkg, kind, o.value)
                 }
             }))
@@ -262,64 +261,57 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     }
 
     private class Pill(
-        val label: String, val selected: Boolean, val wide: Boolean, val desc: String,
+        val label: String, val selected: Boolean, val desc: String,
         val enabled: Boolean = true, val onTap: () -> Unit
     )
 
     private fun section(title: String, note: String?): LinearLayout = LinearLayout(ctx).apply {
         orientation = VERTICAL
-        setPadding(0, ctx.dp(7), 0, ctx.dp(6))
+        setPadding(0, ctx.dp(4), 0, ctx.dp(3))
         addView(View(ctx).apply { setBackgroundColor(withAlpha(palette.text, 0x14)) },
-            LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(1)).apply { bottomMargin = ctx.dp(7) })
+            LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(1)).apply { bottomMargin = ctx.dp(4) })
         addView(LinearLayout(ctx).apply {
             orientation = HORIZONTAL
             addView(text(title, 11.5f, withAlpha(palette.text, 0xD0)), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            if (note != null) addView(text(note, 11f, withAlpha(palette.text, 0x80)))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(5) })
+            if (note != null) addView(text(note, 10.5f, withAlpha(palette.text, 0x80)))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(3) })
     }
 
     /**
-     * 1.7.0 (U6): every pill is a 48 dp tall touch target. A row with Global plus four or
-     * more values does not fit at 48 dp (the "Global (...)" label is wider than a value),
-     * so those rows put "Global" (follow Settings) on its own line above the values.
+     * 1.7.0 (user, 19/12): compact single-row pills (40 dp tall). "Global" keeps its
+     * Settings value in the section note instead of growing the pill, and gets a little
+     * more width when a row has five or six choices.
      */
-    private fun pills(items: List<Pill>): View {
-        fun row(list: List<Pill>): LinearLayout = LinearLayout(ctx).apply {
-            orientation = HORIZONTAL
-            list.forEachIndexed { i, p ->
-                val pillBg = GradientDrawable().apply {
-                    cornerRadius = ctx.dpF(12f)
-                    if (p.selected) {
-                        setColor(blend(palette.dock, palette.live, 0.22f))
-                        setStroke(ctx.dp(1), withAlpha(palette.live, 0x88))
-                    } else {
-                        setColor(withAlpha(palette.text, 0x10))
-                    }
+    private fun pills(items: List<Pill>): View = LinearLayout(ctx).apply {
+        orientation = HORIZONTAL
+        items.forEachIndexed { i, p ->
+            val pillBg = GradientDrawable().apply {
+                cornerRadius = ctx.dpF(11f)
+                if (p.selected) {
+                    setColor(blend(palette.dock, palette.live, 0.22f))
+                    setStroke(ctx.dp(1), withAlpha(palette.live, 0x88))
+                } else {
+                    setColor(withAlpha(palette.text, 0x10))
                 }
-                val v = text(p.label, 11.5f, if (p.selected) palette.live else palette.text, bold = true).apply {
-                    gravity = Gravity.CENTER
-                    background = pillBg
-                    setPadding(ctx.dp(2), 0, ctx.dp(2), 0)
-                    isClickable = p.enabled
-                    isFocusable = p.enabled
-                    isEnabled = p.enabled
-                    isSelected = p.selected
-                    contentDescription = p.desc
-                    if (p.enabled) setOnClickListener {
-                        LookAndroid.tick(this, look)
-                        if (!p.selected) p.onTap()
-                    }
-                }
-                addView(v, LayoutParams(0, ctx.dp(48), if (p.wide) 1.9f else 1f).apply {
-                    if (i > 0) marginStart = ctx.dp(4)
-                })
             }
-        }
-        if (!AppMenuModel.splitsGlobal(items.size)) return row(items)
-        return LinearLayout(ctx).apply {
-            orientation = VERTICAL
-            addView(row(listOf(items.first())))
-            addView(row(items.drop(1)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(4) })
+            val v = text(p.label, 11f, if (p.selected) palette.live else palette.text, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = pillBg
+                setPadding(ctx.dp(2), 0, ctx.dp(2), 0)
+                isClickable = p.enabled
+                isFocusable = p.enabled
+                isEnabled = p.enabled
+                isSelected = p.selected
+                contentDescription = p.desc
+                if (p.enabled) setOnClickListener {
+                    LookAndroid.tick(this, look)
+                    if (!p.selected) p.onTap()
+                }
+            }
+            val weight = if (i == 0 && items.size > 4) 1.3f else 1f
+            addView(v, LayoutParams(0, ctx.dp(40), weight).apply {
+                if (i > 0) marginStart = ctx.dp(3)
+            })
         }
     }
 
