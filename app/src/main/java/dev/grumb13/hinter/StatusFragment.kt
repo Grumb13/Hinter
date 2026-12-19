@@ -439,7 +439,8 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             return
         }
         refreshTicks = 0
-        pollStatus()
+        // 1.7.0: nothing to wait for when the bubble is already connected.
+        if (ExtendService.svc == null || !Settings.canDrawOverlays(context)) pollStatus()
     }
 
     private fun pollStatus() {
