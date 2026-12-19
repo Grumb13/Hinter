@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.isNotEmpty
 import dev.grumb13.hinter.R
 
 /**
@@ -104,107 +105,94 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         isClickable = true
     }
 
+    private var previous: AppMenuState? = null
+    private val keys = mutableListOf<Any>()
+
     fun bind(state: AppMenuState, look: LookSettings, palette: Palette) {
+        fold()
+        val old = previous
+        val rebuild = old == null || old.pkg != state.pkg || this.look != look || this.palette != palette ||
+            old.showScale != state.showScale || old.toggles.keys != state.toggles.keys ||
+            (old.panelSize == null) != (state.panelSize == null) || (old.landscape == null) != (state.landscape == null)
+        previous = state
         this.look = look
         this.palette = palette
-        bg.cornerRadius = ctx.dpF(22f)
-        bg.setColor(withAlpha(palette.dock, 0xFA))
-        bg.setStroke(ctx.dp(1), withAlpha(palette.text, 0x26))
-        removeAllViews()
-        addView(header(state))
-        body.removeAllViews()
-        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        // 1.7.0 (user, 19/12): grouped in the same three blocks as the app's own mental
-        // model - panel settings, frame-rate limits, sound - with one consistent pill
-        // layout: Global is always the same width and carries its Settings value.
-        body.addView(groupHeader(ctx.getString(R.string.app_menu_group_panel)))
-        state.panelSize?.let { size -> body.addView(sizeRow(state.pkg, size)) }
-        state.landscape?.let { landscape -> body.addView(orientationRow(state, landscape)) }
-        if (state.showScale) body.addView(scaleRow(state))
-        state.toggles[AppToggle.SIXTY]?.let { c ->
-            body.addView(toggleRow(state.pkg, AppToggle.SIXTY, c,
-                Triple(R.string.app_menu_sixty, R.string.app_menu_on, R.string.app_menu_off)))
+        if (rebuild) {
+            bg.cornerRadius = ctx.dpF(22f)
+            bg.setColor(withAlpha(palette.dock, 0xFA))
+            bg.setStroke(ctx.dp(1), withAlpha(palette.text, 0x26))
+            body.removeAllViews()
+            keys.clear()
+            scroll.scrollTo(0, 0)
         }
-        state.toggles[AppToggle.STEADY]?.let { c ->
-            body.addView(toggleRow(state.pkg, AppToggle.STEADY, c,
-                Triple(R.string.app_menu_steady, R.string.app_menu_on, R.string.app_menu_off)))
+        if (rebuild || old?.hasOwn != state.hasOwn) {
+            if (isNotEmpty()) removeViewAt(0)
+            addView(header(state), 0)
+            if (scroll.parent == null) addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-
-        body.addView(groupHeader(ctx.getString(R.string.app_menu_group_frame_rate)))
-        listOf(
-            FpsPolicy.Kind.HIDDEN to R.string.app_menu_hidden,
-            FpsPolicy.Kind.PLAYING to R.string.app_menu_playing,
-            FpsPolicy.Kind.SCREEN_OFF to R.string.app_menu_screen_off,
-            FpsPolicy.Kind.HOT to R.string.app_menu_hot
-        ).forEach { (kind, title) ->
-            body.addView(fpsRow(state, kind, ctx.getString(title)))
+        var index = 0
+        fun row(key: Any, make: () -> View) {
+            val i = index++
+            if (keys.getOrNull(i) == key) return
+            if (i < keys.size) {
+                body.removeViewAt(i)
+                keys[i] = key
+            } else keys.add(key)
+            body.addView(make(), i)
         }
-
-        body.addView(groupHeader(ctx.getString(R.string.app_menu_group_sound)))
-        state.toggles[AppToggle.MUTE]?.let { c ->
-            body.addView(toggleRow(state.pkg, AppToggle.MUTE, c,
-                Triple(R.string.app_menu_sound, R.string.app_menu_mute, R.string.app_menu_sound_on)))
+        fun group(title: Int) = row(title) { groupHeader(ctx.getString(title)) }
+        fun toggle(type: AppToggle, title: Int, yes: Int, no: Int) {
+            val choice = state.toggles[type] ?: return
+            row(choice) { toggleRow(state.pkg, type, choice, Triple(title, yes, no)) }
         }
+        group(R.string.app_menu_group_panel)
+        state.panelSize?.let { size -> row(size) { sizeRow(state.pkg, size) } }
+        state.landscape?.let { landscape -> row(landscape to state.ownOrientation) { orientationRow(state, landscape) } }
+        if (state.showScale) row(state.globalScale to state.ownScale) { scaleRow(state) }
+        toggle(AppToggle.SIXTY, R.string.app_menu_sixty, R.string.app_menu_on, R.string.app_menu_off)
+        toggle(AppToggle.STEADY, R.string.app_menu_steady, R.string.app_menu_on, R.string.app_menu_off)
+        if (state.showScale) {
+            group(R.string.app_menu_group_frame_rate)
+            listOf(FpsPolicy.Kind.HIDDEN to R.string.app_menu_hidden, FpsPolicy.Kind.PLAYING to R.string.app_menu_playing,
+                FpsPolicy.Kind.SCREEN_OFF to R.string.app_menu_screen_off, FpsPolicy.Kind.HOT to R.string.app_menu_hot
+            ).forEach { (kind, title) ->
+                row(state.global[kind] to state.own[kind]) { fpsRow(state, kind, ctx.getString(title)) }
+            }
+        }
+        group(R.string.app_menu_group_sound)
+        toggle(AppToggle.MUTE, R.string.app_menu_sound, R.string.app_menu_mute, R.string.app_menu_sound_on)
     }
 
-    /** 1.7.0: Portrait / Landscape - turns the app's display now and is remembered for the app. */
     private fun orientationRow(state: AppMenuState, landscape: Boolean): View {
         val title = ctx.getString(R.string.app_menu_orientation)
-        val note = ctx.getString(if (state.ownOrientation) R.string.app_menu_own else R.string.app_menu_from_app)
-        return section(title, note).apply {
-            addView(pills(listOf(false, true).map { l ->
-                val label = ctx.getString(if (l) R.string.app_menu_landscape else R.string.app_menu_portrait)
-                Pill(label, l == landscape, desc = "$title: $label") {
-                    listener.onOrientation(state.pkg, l)
-                }
-            }))
-        }
+        return section(title, listOf(false, true).map { l ->
+            val label = ctx.getString(if (l) R.string.app_menu_landscape else R.string.app_menu_portrait)
+            Pill(label, l == landscape, desc = "$title: $label") { listener.onOrientation(state.pkg, l) }
+        }, note = ctx.getString(if (state.ownOrientation) R.string.app_menu_own else R.string.app_menu_from_app),
+            origin = if (state.ownOrientation) ctx.getString(R.string.app_menu_custom) else "")
     }
 
-    /**
-     * 1.7.0: Global (Settings' value) / [labels].second (on) / [labels].third (off).
-     * For Sound the "on" of the switch is Mute, so its labels are given the other way round.
-     * Where the phone lacks the feature the row only says so and has no pills.
-     */
     private fun toggleRow(pkg: String, t: AppToggle, c: ToggleChoice, labels: Triple<Int, Int, Int>): View {
         val title = ctx.getString(labels.first)
-        val onLabel = ctx.getString(labels.second)
-        val offLabel = ctx.getString(labels.third)
-        if (!c.available) return section(title, ctx.getString(R.string.app_menu_unavailable)).apply { alpha = 0.45f }
-        val globalLabel = if (c.global) onLabel else offLabel
-        return section(title, null).apply {
-            val options = listOf<Boolean?>(null, true, false)
-            addView(pills(options.map { v ->
-                val label = when (v) {
-                    null -> ctx.getString(R.string.app_menu_global, globalLabel)
-                    true -> onLabel
-                    false -> offLabel
-                }
-                val desc = if (v == null) "$title: ${ctx.getString(R.string.app_menu_global, globalLabel)}" else "$title: $label"
-                Pill(label, v == c.own, global = v == null, desc = desc) {
-                    listener.onToggle(pkg, t, v)
-                }
-            }))
-        }
+        if (!c.available) return section(title, emptyList())
+        val on = ctx.getString(labels.second)
+        val off = ctx.getString(labels.third)
+        return section(title, listOf<Boolean?>(null, true, false).map { v ->
+            val label = when (v) {
+                null -> ctx.getString(R.string.app_menu_global, if (c.global) on else off)
+                true -> on
+                false -> off
+            }
+            Pill(label, v == c.own, "$title: $label", global = v == null) { listener.onToggle(pkg, t, v) }
+        })
     }
 
-    /** Global (Settings' value) / 100 / 80 / 75 %. Read when the app is added, so it says so. */
     private fun scaleRow(state: AppMenuState): View {
         val title = ctx.getString(R.string.app_menu_resolution)
-        val globalLabel = "${state.globalScale} %"
-        return section(title, null).apply {
-            val options = listOf<Int?>(null) + DisplayScale.CHOICES.toList()
-            addView(pills(options.map { v ->
-                val label = if (v == null) ctx.getString(R.string.app_menu_global, globalLabel) else "$v %"
-                Pill(label, v == state.ownScale, global = v == null, desc = "$title: $label") {
-                    listener.onScale(state.pkg, v)
-                }
-            }))
-            addView(text(ctx.getString(R.string.app_menu_resolution_when), 10.5f, withAlpha(palette.text, 0x80)).apply {
-                setPadding(0, ctx.dp(4), 0, 0)
-            })
-        }
+        return section(title, (listOf<Int?>(null) + DisplayScale.CHOICES.toList()).map { v ->
+            val label = if (v == null) ctx.getString(R.string.app_menu_global, "${state.globalScale} %") else "$v %"
+            Pill(label, v == state.ownScale, "$title: $label", global = v == null) { listener.onScale(state.pkg, v) }
+        }, note = ctx.getString(R.string.app_menu_resolution_when))
     }
 
     private fun header(state: AppMenuState): View = LinearLayout(ctx).apply {
@@ -212,7 +200,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, 0, 0, ctx.dp(4))
         addView(ImageView(ctx).apply {
-            setImageDrawable(state.icon)
+            setImageDrawable(state.icon?.constantState?.newDrawable()?.mutate() ?: state.icon)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LayoutParams(ctx.dp(26), ctx.dp(26)).apply { marginEnd = ctx.dp(8) })
         addView(LinearLayout(ctx).apply {
@@ -232,34 +220,26 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                     LookAndroid.tick(this, look)
                     listener.onReset(state.pkg)
                 }
-            }, LayoutParams(LayoutParams.WRAP_CONTENT, ctx.dp(36)))
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, ctx.dp(48)))
         }
     }
 
-    private fun sizeRow(pkg: String, size: PanelSize): View = section(ctx.getString(R.string.app_menu_panel_size), null).apply {
-        addView(pills(PanelSize.entries.map { s ->
-            Pill(s.shortLabel, s == size, desc = ctx.getString(R.string.app_menu_size_desc, s.shortLabel)) {
-                listener.onPanelSize(pkg, s)
-            }
-        }))
-    }
+    private fun sizeRow(pkg: String, size: PanelSize): View = section(ctx.getString(R.string.app_menu_panel_size),
+        PanelSize.entries.map { s ->
+            Pill(s.shortLabel, s == size, ctx.getString(R.string.app_menu_size_desc, s.shortLabel)) { listener.onPanelSize(pkg, s) }
+        })
 
     private fun fpsRow(state: AppMenuState, kind: FpsPolicy.Kind, title: String): View {
-        val own = state.own[kind]
         val global = state.global[kind] ?: kind.default
-        val globalLabel = global.limit?.toString() ?: ctx.getString(R.string.app_menu_off)
-        return section(title, null).apply {
-            addView(pills(AppMenuModel.options(kind, own).map { o ->
-                val label = when (o.value) {
-                    null -> ctx.getString(R.string.app_menu_global, globalLabel)
-                    FpsPolicy.APP_OFF -> ctx.getString(R.string.app_menu_off)
-                    else -> o.value.toString()
-                }
-                Pill(label, o.selected, global = o.value == null, desc = "$title: $label") {
-                    listener.onPick(state.pkg, kind, o.value)
-                }
-            }))
-        }
+        val off = ctx.getString(R.string.app_menu_off)
+        return section(title, AppMenuModel.options(kind, state.own[kind]).map { o ->
+            val label = when (o.value) {
+                null -> ctx.getString(R.string.app_menu_global, global.limit?.toString() ?: off)
+                FpsPolicy.APP_OFF -> off
+                else -> o.value.toString()
+            }
+            Pill(label, o.selected, "$title: $label", global = o.value == null) { listener.onPick(state.pkg, kind, o.value) }
+        }, fps = true)
     }
 
     private class Pill(
@@ -277,26 +257,95 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         })
     }
 
-    /** The row label, and an optional small note on the right (Orientation, unavailable rows). */
-    private fun section(title: String, note: String?): LinearLayout = LinearLayout(ctx).apply {
-        orientation = VERTICAL
-        setPadding(0, ctx.dp(4), 0, ctx.dp(3))
-        addView(LinearLayout(ctx).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(text(title, 12f, withAlpha(palette.text, 0xD8)), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            if (note != null) addView(text(note, 10.5f, withAlpha(palette.text, 0x80)))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(3) })
+    private var expandedRow: LinearLayout? = null
+    var onResize: () -> Unit = {}
+    var closing = false
+
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean =
+        closing || super.onInterceptTouchEvent(event)
+
+    fun revealContent(fraction: Float) {
+        for (i in 0 until childCount) getChildAt(i).alpha = fraction
     }
 
-    /**
-     * 1.7.0 (user, 19/12): one consistent pill row. Global is always [ctx.dp(72)] wide so
-     * it looks the same in every row from the top of the card to the bottom; all other
-     * choices share the remaining width equally.
-     */
+    fun fold() {
+        expandedRow?.let { row ->
+            while (row.childCount > 1) row.removeViewAt(1)
+            row.getChildAt(0).isSelected = false
+            row.getChildAt(0).contentDescription = row.tag as String
+        }
+        expandedRow = null
+    }
+
+    /** Keep summaries attached. Inflate the options for just the one open row. */
+    private fun section(title: String, items: List<Pill>, note: String? = null, fps: Boolean = false,
+                        origin: String? = null): View = LinearLayout(ctx).apply {
+        orientation = VERTICAL
+        val choice = items.firstOrNull { it.selected }
+        val source = when {
+            origin != null -> origin
+            choice?.global == true -> ctx.getString(R.string.app_menu_inherit)
+            items.any { it.global } -> ctx.getString(R.string.app_menu_custom)
+            else -> ""
+        }
+        val raw = choice?.label?.removePrefix(ctx.getString(R.string.app_menu_global, ""))
+        val value = if (fps && raw?.toIntOrNull() != null) ctx.getString(R.string.app_menu_rate, raw.toInt())
+            else raw ?: ctx.getString(R.string.app_menu_unavailable)
+        val color = if (source == ctx.getString(R.string.app_menu_custom)) palette.live else palette.text
+        val row = this
+        val summary = listOf(title, source, value).filter { it.isNotEmpty() }.joinToString(", ")
+        tag = ctx.getString(R.string.app_menu_open, summary)
+        addView(LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = ctx.dp(48)
+            addView(text(title, 13f, palette.text).apply { maxLines = 3 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            if (source.isNotEmpty()) addView(text(source, 11f, withAlpha(color, 0xD0)).apply {
+                gravity = Gravity.CENTER
+            }, LayoutParams(ctx.dp(64), LayoutParams.WRAP_CONTENT))
+            addView(text(value, 12f, color, bold = items.isNotEmpty()).apply {
+                gravity = Gravity.END
+                if (source.isNotEmpty()) minimumWidth = ctx.dp(58)
+            })
+            if (items.isEmpty()) {
+                alpha = 0.65f
+                contentDescription = summary
+            } else {
+                addView(text("  ›", 16f, withAlpha(color, 0xAA)))
+                contentDescription = row.tag as String
+                isFocusable = true
+                setOnClickListener {
+                    if (closing) return@setOnClickListener
+                    LookAndroid.tick(this, look)
+                    val open = expandedRow !== row
+                    fold()
+                    if (open) {
+                        expandedRow = row
+                        isSelected = true
+                        contentDescription = ctx.getString(R.string.app_menu_fold, summary)
+                        row.addView(pills(items))
+                        if (note != null) row.addView(text(note, 11f, withAlpha(palette.text, 0xBB)).apply { maxLines = 3 })
+                        row.post {
+                            if (expandedRow === row) row.requestRectangleOnScreen(
+                                android.graphics.Rect(0, 0, row.width, row.height), true)
+                        }
+                    }
+                    onResize()
+                }
+            }
+        })
+    }
+
     private fun pills(items: List<Pill>): View = LinearLayout(ctx).apply {
-        orientation = HORIZONTAL
+        orientation = VERTICAL
+        val columns = ((this@AppMenuView.width - ctx.dp(24) + ctx.dp(2)) / ctx.dp(50)).coerceAtLeast(2)
+        var line = LinearLayout(ctx)
         items.forEachIndexed { i, p ->
+            if (i == 0 || items[i - 1].global || line.childCount >= columns) {
+                line = LinearLayout(ctx)
+                addView(line, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = ctx.dp(4)
+                })
+            }
             val pillBg = GradientDrawable().apply {
                 cornerRadius = ctx.dpF(11f)
                 if (p.selected) {
@@ -317,13 +366,13 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                 contentDescription = p.desc
                 if (p.enabled) setOnClickListener {
                     LookAndroid.tick(this, look)
-                    if (!p.selected) p.onTap()
+                    if (!p.selected) p.onTap() else { fold(); onResize() }
                 }
             }
-            val lp = if (p.global) LayoutParams(ctx.dp(72), ctx.dp(38))
-            else LayoutParams(0, ctx.dp(38), 1f)
-            if (i > 0) lp.marginStart = ctx.dp(3)
-            addView(v, lp)
+            v.minimumHeight = ctx.dp(48)
+            val lp = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            if (line.isNotEmpty()) lp.marginStart = ctx.dp(2)
+            line.addView(v, lp)
         }
     }
 

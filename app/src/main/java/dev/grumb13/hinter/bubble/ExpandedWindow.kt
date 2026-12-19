@@ -823,6 +823,8 @@ class ExpandedWindow(
     fun showAppMenu(state: AppMenuState, anchorKey: String?) {
         if (!isShowing || hiding) return
         cancelAppMenuAnim()
+        appMenu.closing = false
+        appMenu.onResize = ::placeAppMenu
         appMenuState = state
         appMenuAnchor = anchorKey
         appMenu.bind(state, look, palette)
@@ -836,6 +838,7 @@ class ExpandedWindow(
             // spring, from a low wide droplet up to the card - closes the same way.
             applyAppMenuScale(0f)
             val anim = SpringAnimation(FloatValueHolder(0f)).apply {
+                setMinimumVisibleChange(MORPH_MIN_CHANGE)
                 setSpring(SpringForce(1f)
                     .setStiffness(look.anim.scaleSpringStiffness(APP_MENU_OPEN_STIFFNESS))
                     .setDampingRatio(APP_MENU_OPEN_DAMPING))
@@ -853,7 +856,7 @@ class ExpandedWindow(
 
     /** Shows the menu's new state in place (after a choice). */
     fun updateAppMenu(state: AppMenuState) {
-        if (!isAppMenuOpen || appMenuState?.pkg != state.pkg) return
+        if (appMenu.closing || !isAppMenuOpen || appMenuState?.pkg != state.pkg) return
         appMenuState = state
         appMenu.bind(state, look, palette)
         placeAppMenu()
@@ -862,19 +865,19 @@ class ExpandedWindow(
     /** Closes the app menu; true when one was open. */
     fun hideAppMenu(): Boolean {
         if (!isAppMenuOpen) return false
-        cancelAppMenuAnim()
-        appMenuState = null
-        appMenuAnchor = null
         if (animationsDisabled() || hiding || !isShowing) {
-            appMenu.visibility = View.GONE
-            appMenuShield.visibility = View.GONE
-            applyAppMenuScale(1f)
+            cancelAppMenuAnim()
+            finishAppMenuClose()
             return true
         }
+        if (appMenu.closing) return true
+        cancelAppMenuAnim()
+        appMenu.closing = true
         // Keep the shield up while it shrinks back into its button, so a tap during the
         // close cannot reach the game underneath.
         val from = appMenuProgress()
         val anim = SpringAnimation(FloatValueHolder(from)).apply {
+            setMinimumVisibleChange(MORPH_MIN_CHANGE)
             setSpring(SpringForce(0f)
                 .setStiffness(look.anim.scaleSpringStiffness(APP_MENU_CLOSE_STIFFNESS))
                 .setDampingRatio(APP_MENU_CLOSE_DAMPING))
@@ -896,6 +899,10 @@ class ExpandedWindow(
     }
 
     private fun finishAppMenuClose() {
+        appMenuState = null
+        appMenuAnchor = null
+        appMenu.closing = false
+        appMenu.fold()
         appMenu.visibility = View.GONE
         appMenuShield.visibility = View.GONE
         applyAppMenuScale(1f)
@@ -904,7 +911,9 @@ class ExpandedWindow(
     /** 0 = hidden/shrunk at the button, 1 = full size; the spring may pass 1 slightly. */
     private fun applyAppMenuScale(t: Float) {
         val v = t.coerceIn(0f, 1.04f)
-        appMenu.alpha = v.coerceAtMost(1f)
+        appMenu.alpha = (v * 2f).coerceAtMost(1f)
+        // Text only appears once the surface has nearly reached its natural shape.
+        appMenu.revealContent(((v - 0.75f) * 4f).coerceIn(0f, 1f))
         appMenu.scaleX = APP_MENU_SCALE_X + (1f - APP_MENU_SCALE_X) * v
         appMenu.scaleY = APP_MENU_SCALE_Y + (1f - APP_MENU_SCALE_Y) * v
     }
@@ -938,7 +947,7 @@ class ExpandedWindow(
         val maxW = (rootW - 2 * margin).coerceAtLeast(ctx.dp(200))
         // 1.7.0 (U6): 2 margins (was 3) so the five value pills in a split row reach 48 dp
         // on a 360 dp phone (280 dp menu -> 256 dp content -> 48 dp each).
-        val w = if (anchor == null) manageBar.width.coerceIn(ctx.dp(272), ctx.dp(340)).coerceAtMost(maxW)
+        val w = if (anchor == null) manageBar.width.coerceIn(ctx.dp(280), ctx.dp(340)).coerceAtMost(maxW)
         else minOf(ctx.dp(288), (rootW - sideBarW - 2 * margin).coerceAtLeast(ctx.dp(200)))
         // 1.7.0: never taller than the screen between the bars; the rows scroll inside.
         val maxH = (rootH - insetTop - insetBottom - 2 * margin).coerceAtLeast(ctx.dp(160))
@@ -1522,7 +1531,8 @@ class ExpandedWindow(
      * so a caller that needs their work (e.g. showing the handle) does it itself.
      */
     fun hideNow() {
-        hideAppMenu()
+        cancelAppMenuAnim()
+        finishAppMenuClose()
         pendingFinish = null
         root.animate().cancel()
         showPost?.let { root.removeCallbacks(it) }
@@ -2249,7 +2259,7 @@ class ExpandedWindow(
      * gone (the controller then shows the next app with [revealCard]). False
      * when it cannot run (the caller then does what it did before).
      */
-    fun closeOut(key: String, then: () -> Unit): Boolean {
+    fun closeOut(key: String, onCancel: () -> Unit, then: () -> Unit): Boolean {
         if (!isShowing || hiding || zooming) return false
         val box = laidOutCard() ?: return false
         dropContentTransition()
@@ -2260,6 +2270,7 @@ class ExpandedWindow(
             cancelMorph()
             closingOut = false
             if (settle) settled()
+            onCancel()
         }
         current = t
         fade(bubbleFrame, 0f, 100)
@@ -3238,8 +3249,8 @@ class ExpandedWindow(
         const val APP_MENU_OPEN_DAMPING = 0.72f
         const val APP_MENU_CLOSE_STIFFNESS = 650f
         const val APP_MENU_CLOSE_DAMPING = 0.92f
-        const val APP_MENU_SCALE_X = 0.58f
-        const val APP_MENU_SCALE_Y = 0.38f
+        const val APP_MENU_SCALE_X = 0.18f
+        const val APP_MENU_SCALE_Y = 0.10f
 
         // ---- Lab: the transitions (notes/2026-12-11-animationer-mockup.html) ----
 

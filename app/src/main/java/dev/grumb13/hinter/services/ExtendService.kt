@@ -484,6 +484,7 @@ class ExtendService : Service(), BubbleController.Host {
             Shizuku.removeBinderReceivedListener(binderReceivedListener)
         } catch (_: Exception) {
         }
+        val deadline = android.os.SystemClock.uptimeMillis() + TEARDOWN_MAX_MS
         val liveSvc = svc
         if (controllerLazy.isInitialized()) {
             controller.shutdown()
@@ -509,7 +510,6 @@ class ExtendService : Service(), BubbleController.Host {
         // display release finish first. 1.7.0: both run at once against one deadline
         // (they were waited for one after the other, up to 2 s + 1.5 s on this thread).
         // The waits end as soon as the work does; the cap only bounds a hung Shizuku.
-        val deadline = android.os.SystemClock.uptimeMillis() + TEARDOWN_MAX_MS
         if (controllerLazy.isInitialized()) controller.awaitCleanup(deadline)
         if (t != null) {
             try { t.join((deadline - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1L)) } catch (_: InterruptedException) {}

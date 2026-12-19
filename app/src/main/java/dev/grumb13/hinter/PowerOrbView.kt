@@ -231,6 +231,7 @@ class PowerOrbView @JvmOverloads constructor(
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.isCheckable = true
+        @Suppress("DEPRECATION") // Boolean setter also supports API 29–35.
         info.isChecked = isOn
     }
 

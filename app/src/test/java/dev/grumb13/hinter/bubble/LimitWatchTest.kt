@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LimitWatchTest {
+    @Test fun verificationUsesWholeWindow() {
+        val w = LimitWatch(needed = 1)
+        var reported = 0.0
+        assertFalse(w.onSample("g", 60.0, 6000, 30, 6000))
+        assertTrue(w.onSample("g", 20.0, 2000, 30, 8000) { reported = it })
+        org.junit.Assert.assertEquals(50.0, reported, 0.001)
+    }
+
     @Test
     fun openPanelCombinesTwoSecondSamplesWithoutMixingLimits() {
         val w = LimitWatch()

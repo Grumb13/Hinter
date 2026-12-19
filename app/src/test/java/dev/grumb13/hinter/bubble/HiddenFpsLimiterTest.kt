@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HiddenFpsLimiterTest {
+    @Test fun timeoutKeepsOriginalModeUntilVerifiedCleanup() {
+        val shell = FakeShell(setResponse = "Error: command timed out").apply { modes["com.game"] = "standard" }
+        val store = HashMap<String, String>()
+        val limiter = limiter(shell, store)
+        limiter.cap("com.game")
+        assertFalse(limiter.isCapped("com.game"))
+        assertEquals("standard", store["com.game"])
+        limiter.uncap("com.game")
+        assertTrue(store.isEmpty())
+    }
+
 
     /** A fake `cmd game` shell: answers list-modes per package, records every command. */
     private class FakeShell(
@@ -291,7 +302,7 @@ class HiddenFpsLimiterTest {
         l.cap("com.game")
         sh.modes["com.game"] = "custom"
         val line = l.verify("com.game", 40.0, 10241)!!
-        assertTrue(line, line.contains("not held"))
+        assertTrue(line, line.contains("reader received"))
         assertTrue(line, line.contains("override for uid 10241: 30 fps"))
         assertNull(l.verify("com.game", 40.0, 10241))
         // Still custom: the limit is not set again (only the first cap set it).

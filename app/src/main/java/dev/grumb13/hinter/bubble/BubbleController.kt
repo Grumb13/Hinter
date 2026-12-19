@@ -40,6 +40,18 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** Preserve playing limits across the empty panel between two cards. */
+internal class ClosingFpsGate {
+    private var active: Any? = null
+    fun start(): Any = Any().also { active = it }
+    fun finish(token: Any): Boolean {
+        if (active !== token) return false
+        active = null
+        return true
+    }
+    fun defer(shown: String?): Boolean = active != null && shown == null
+}
+
 /**
  * The bubble's state machine (collapsed / expanded / picking) and the ONLY
  * code that re-points a virtual display's output (MediaCore.updateSurface).
@@ -256,6 +268,7 @@ class BubbleController(
             forgetDisplay(it)
         },
         onPhoneScreenOff = { what, states ->
+            splitReaderWindows(off = true)
             dismissActiveDialog()
             main.removeCallbacks(ringTick)
             handle.cancelGesture()
@@ -272,7 +285,10 @@ class BubbleController(
             }
         },
         onThermalChanged = { onThermalChanged() },
-        onScreenCameOn = { onScreenCameOnForBars() },
+        onScreenCameOn = {
+            splitReaderWindows(off = false)
+            onScreenCameOnForBars()
+        },
         onResumeRings = ::resumeRings,
         onRefreshRings = { refreshRings() },
         onEnsureHandle = ::ensureHandle,
@@ -470,7 +486,7 @@ class BubbleController(
         main.removeCallbacksAndMessages(null)
         io.shutdown()
         shellIo.shutdown()
-        // One 400 ms budget for both: a cap still queued must not run after the
+        // Share 400 ms with wakeIo as well: a cap still queued must not run after the
         // cleanup below has removed every cap.
         val ioDeadline = SystemClock.uptimeMillis() + 400L
         // 1.6.7: true when shellIo did not stop in time. A cap() already running cannot be
@@ -493,7 +509,7 @@ class BubbleController(
         appsIo.shutdownNow()
         probeIo.shutdownNow()
         // Wait briefly for any in-flight wakeIo task to finish before releasing held wake locks.
-        displayMonitor.shutdownExecutors(awaitWakeMs = 400L)
+        displayMonitor.shutdownExecutors(awaitWakeMs = (ioDeadline - SystemClock.uptimeMillis()).coerceAtLeast(0L))
         registry.ordered().forEach {
             displayMonitor.forgetStall(it.pkg)
             stopKeepAlive(it)
@@ -992,9 +1008,9 @@ class BubbleController(
             }
         }
         try {
-            val miss = repointSurface(c, key, ka?.surface ?: DummyKeepAlive.shared)
+            repointSurface(c, key, ka?.surface ?: DummyKeepAlive.shared)?.let { error(it) }
             s.keepAlive = ka
-            log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})" + (miss?.let { " NOT done: $it" } ?: ""))
+            log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})")
             // The hidden fps limit and the hidden mute, both a moment later.
             if (hidden) scheduleFpsCap(key) else cancelPendingFpsCap(key)
         } catch (e: Exception) {
@@ -1023,19 +1039,14 @@ class BubbleController(
 
     private fun stopKeepAlive(s: BubbleSession) {
         stopping -= s
+        limitWatch.pause(s.pkg)
         val ka = s.keepAlive
         if (ka is ImageReaderConsumer) {
-            // How fast the app really drew while hidden: shows whether the
-            // 30 fps limit works on a bubble display.
+            ka.changeSegment(null)?.let { log("${s.pkg} $it") }
             val (ms, fps) = ka.rate()
             if (ms >= 5000) {
-                // 1.6.6: the part with the limit in place, separately (the first moments run at full speed).
-                val limited = ka.rateSinceLimit()?.let { (afterMs, sinceMs, sinceFps) ->
-                    String.format(Locale.ROOT, "; with the limit: %.1f fps over %.1f s (in place %d ms after hiding)",
-                        sinceFps, sinceMs / 1000.0, afterMs)
-                }.orEmpty()
-                log(String.format(Locale.ROOT, "%s hidden %d s: %.1f fps%s (%s)",
-                    s.pkg, ms / 1000, fps, limited, fpsSettingsText()))
+                log(String.format(Locale.ROOT, "%s hidden %d s: reader average %.1f fps (whole period; %s)",
+                    s.pkg, ms / 1000, fps, fpsSettingsText()))
             }
         }
         ka?.stop()
@@ -1083,20 +1094,21 @@ class BubbleController(
         val playing = if (game != null && game != pkg) prefs.fpsLimit(FpsPolicy.Kind.PLAYING, pkg) else null
         val fps = if (!fpsLimitSupported) null
         else FpsPolicy.target(shown, hidden, off, prefs.fpsLimit(FpsPolicy.Kind.HOT, pkg), phoneOff, awake, displayMonitor.thermalStatus, playing)
+        val reader = if (shown) null else registry.get(pkg)?.keepAlive as? ImageReaderConsumer
         if (fps != null) {
             val why = FpsPolicy.reason(shown, phoneOff, awake, hidden, off, playing)
             runShell {
                 fpsLimiter.cap(pkg, fps, why)
-                // 1.6.6: from here on the hidden app's measured fps is the limited one.
-                if (!shown && fpsLimiter.limitOf(pkg) == fps) main.post {
-                    if (shownKey != pkg) (registry.get(pkg)?.keepAlive as? ImageReaderConsumer)?.markLimit()
-                }
+                if (reader != null) main.post { markReader(pkg, reader, displayMonitor.phoneOff) }
             }
         } else {
             // 1.6.7: always queued. A cap may still wait on shellIo (behind a slow dumpsys)
             // and is not in fpsCapped yet; queued after it, the removal runs after it.
             // uncap() returns at once for an app without a limit.
-            runShell { fpsLimiter.uncap(pkg) }
+            runShell {
+                fpsLimiter.uncap(pkg)
+                if (reader != null) main.post { markReader(pkg, reader, displayMonitor.phoneOff) }
+            }
         }
     }
 
@@ -1114,6 +1126,7 @@ class BubbleController(
      */
     private fun refreshPlayingLimits() {
         if (isShutDown || !running || !fpsLimitSupported) return
+        if (closingFps.defer(shownKey)) return
         val game = gameInPanel()
         if (game == playingFor) return
         playingFor = game
@@ -1127,12 +1140,27 @@ class BubbleController(
 
     /** 1.7.0: [pkg] draws clearly above its limit - check it on shellIo ([HiddenFpsLimiter.verify]). */
     private fun checkFpsLimit(pkg: String, measured: Double) {
-        val uid = try {
-            ctx.packageManager.getApplicationInfo(pkg, 0).uid
-        } catch (_: Exception) {
-            null
+        val expected = fpsLimiter.limitOf(pkg) ?: return
+        runShell {
+            if (fpsLimiter.limitOf(pkg) == expected) {
+                val uid = try { ctx.packageManager.getApplicationInfo(pkg, 0).uid } catch (_: Exception) { null }
+                fpsLimiter.verify(pkg, measured, uid)?.let { line -> main.post { log(line) } }
+            }
         }
-        runShell { fpsLimiter.verify(pkg, measured, uid)?.let { line -> main.post { log(line) } } }
+    }
+
+    private fun splitReaderWindows(off: Boolean) {
+        registry.ordered().forEach { session ->
+            limitWatch.pause(session.pkg)
+            markReader(session.pkg, session.keepAlive as? ImageReaderConsumer, off)
+        }
+    }
+
+    private fun markReader(pkg: String, reader: ImageReaderConsumer?, off: Boolean) {
+        if (reader == null || registry.get(pkg)?.keepAlive !== reader) return
+        val limit = fpsLimiter.limitOf(pkg)?.toString() ?: "none"
+        val label = "requested cap $limit, screen ${if (off) "off" else "on"}"
+        reader.changeSegment(label)?.let { log("$pkg $it") }
     }
 
     /** 1.6.5: every app in the bubble gets the limit that applies now (settings, screen or heat changed). */
@@ -1298,7 +1326,13 @@ class BubbleController(
         if (c.virtualDisplayIds.containsKey(key)) {
             try {
                 val miss = repointSurface(c, key, surface)
-                log("$key -> panel" + (miss?.let { " NOT done: $it" } ?: ""))
+                if (miss != null) {
+                    log("$key -> panel NOT done: $miss")
+                    toast("Could not show ${s.label}: $miss")
+                    collapse()
+                    return
+                }
+                log("$key -> panel")
                 // Lab 7c: the last chance before a black panel.
                 c.virtualDisplayIds[key]?.let { id -> displayMonitor.wakeDisplay(key, id, "opening the panel") }
                 expanded.onAppPlaced(key)
@@ -1788,7 +1822,7 @@ class BubbleController(
             // Lab 2: the shown app was closed and others stay: its card (still
             // its last picture, the app is parked) fades out first, then the
             // next app fades in. The last app still collapses into the bubble.
-            if (wasShown && registry.mostRecent() != null && expanded.closeOut(s.pkg) { afterCloseOut(s.pkg) }) {
+            if (wasShown && registry.mostRecent() != null && closeToNext(s.pkg)) {
                 log("${s.pkg} closed: its card fades out before the next app shows")
                 return
             }
@@ -1828,11 +1862,27 @@ class BubbleController(
         // 1.6.7: the reveal after the close-out (revealCard -> settled) brings back the card
         // AND the bar the drag faded out. A separate bar fade here showed the bar under a
         // still invisible card for about 300 ms.
-        if (expanded.closeOut(key) { afterCloseOut(key) }) return
+        if (closeToNext(key)) return
         expanded.setRow(registry.ordered())
         refreshOwnChoices()
         select(next.pkg, checkAlive = false)
         expanded.restoreAfterRowDrop()
+    }
+
+    private val closingFps = ClosingFpsGate()
+
+    private fun closeToNext(key: String): Boolean {
+        val token = closingFps.start()
+        val started = expanded.closeOut(key, onCancel = {
+            if (closingFps.finish(token)) main.post { refreshPlayingLimits() }
+        }) {
+            if (closingFps.finish(token)) {
+                afterCloseOut(key)
+                refreshPlayingLimits()
+            }
+        }
+        if (!started) closingFps.finish(token)
+        return started
     }
 
     /** Lab 2: the closed app's card is gone; the row closes up and the next app fades in. */
@@ -2140,6 +2190,7 @@ class BubbleController(
 
     private fun appMenuState(pkg: String, withSize: Boolean): AppMenuState? {
         val s = registry.get(pkg) ?: return null
+        val game = isGameApp(pkg)
         return AppMenuState(
             pkg = pkg,
             label = s.label,
@@ -2147,12 +2198,12 @@ class BubbleController(
             panelSize = if (withSize) prefs.appPanelSize(pkg) else null,
             global = FpsPolicy.Kind.entries.associateWith { prefs.fpsRow(it) },
             own = FpsPolicy.Kind.entries.associateWith { prefs.appFps(it, pkg) },
-            showScale = true,
+            showScale = game != false,
             globalScale = prefs.bubbleScalePercent,
             ownScale = prefs.appScale(pkg),
             toggles = buildMap {
                 // 60 Hz and Steady act only while a game is shown, so only games get them.
-                if (isGameApp(pkg) == true) {
+                if (game == true) {
                     put(AppToggle.SIXTY, ToggleChoice(prefs.sixtyWhilePlaying, prefs.appToggle(AppToggle.SIXTY, pkg), PanelPower.canCapRefreshRate))
                     put(AppToggle.STEADY, ToggleChoice(prefs.steadyWhilePlaying, prefs.appToggle(AppToggle.STEADY, pkg), steadySupported))
                 }
@@ -2257,7 +2308,10 @@ class BubbleController(
                 touchInjector.endGesture("the app turned")
                 // The old panel picture goes with its TextureView; the display draws into
                 // the dummy meanwhile, so the panel's loss is not taken for a lost panel.
-                repointSurface(c, pkg, DummyKeepAlive.shared)
+                repointSurface(c, pkg, DummyKeepAlive.shared)?.let { reason ->
+                    log("orientation of $pkg not changed: $reason")
+                    return false
+                }
                 panelSurface = null
             }
             svc.resizeVirtualDisplay(id, turned.width, turned.height, turned.densityDpi)
@@ -2307,7 +2361,15 @@ class BubbleController(
                 val shown = pkg == shownKey && panelSurface != null
                 if (shown) {
                     touchInjector.endGesture("the turn was undone")
-                    try { core?.let { repointSurface(it, pkg, DummyKeepAlive.shared) } } catch (_: Exception) {}
+                    val failure = try {
+                        val engine = core ?: error("engine disconnected")
+                        repointSurface(engine, pkg, DummyKeepAlive.shared)
+                    } catch (e: Exception) { e.javaClass.simpleName }
+                    if (failure != null) {
+                        log("could not restore $pkg after rotation: $failure")
+                        collapse()
+                        return
+                    }
                     panelSurface = null
                 }
                 repicture(s, shown)
@@ -2417,8 +2479,9 @@ class BubbleController(
                 // The watch keeps its own 8 s window across the 2 s open-panel ticks;
                 // time shown or with the display off is no hidden time, so it starts over.
                 if (shown || state != Display.STATE_ON) limitWatch.pause(s.pkg)
-                else if (limitWatch.onSample(s.pkg, readerFps, reader?.lastWindowMs ?: 0L, fpsLimiter.limitOf(s.pkg), now))
-                    readerFps?.let { checkFpsLimit(s.pkg, it) }
+                else limitWatch.onSample(s.pkg, readerFps, reader?.lastWindowMs ?: 0L, fpsLimiter.limitOf(s.pkg), now) {
+                    checkFpsLimit(s.pkg, it)
+                }
             }
             val hz = info?.refreshRate ?: 60f
             s.pkg to SidebarRing.of(

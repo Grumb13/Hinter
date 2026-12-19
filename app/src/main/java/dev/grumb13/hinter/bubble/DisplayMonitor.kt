@@ -79,7 +79,7 @@ internal class DisplayMonitor(
     }
 
     private val afterUnlock = Runnable {
-        if (isShutDown() || !isRunning()) return@Runnable
+        if (isShutDown() || !isRunning() || stateOf(Display.DEFAULT_DISPLAY) != Display.STATE_ON || isLocked()) return@Runnable
         wakeOffDisplays("the phone was unlocked")
         onEnsureHandle("the unlock")
     }
@@ -318,6 +318,10 @@ internal class DisplayMonitor(
         try {
             wakeIo.execute {
                 val t0 = SystemClock.uptimeMillis()
+                // A wake request may have sat behind other work since the unlock.
+                if (!isAwake(key) && (stateOf(Display.DEFAULT_DISPLAY) != Display.STATE_ON || isLocked())) {
+                    return@execute
+                }
                 val out = shellOrNull(BubbleWake.command(id))
                 val ms = SystemClock.uptimeMillis() - t0
                 main.postDelayed({

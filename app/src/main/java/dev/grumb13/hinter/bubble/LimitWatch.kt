@@ -20,7 +20,7 @@ class LimitWatch(private val needed: Int = 2) {
      * One look at [pkg]: it drew [fps] over the last [windowMs] while its limit is
      * [limit] (null = none known). True when the limit should be checked now.
      */
-    fun onSample(pkg: String, fps: Double?, windowMs: Long, limit: Int?, now: Long): Boolean {
+    fun onSample(pkg: String, fps: Double?, windowMs: Long, limit: Int?, now: Long, report: (Double) -> Unit = {}): Boolean {
         if (fps == null || !fps.isFinite() || limit == null || windowMs <= 0) {
             windows.remove(pkg)
             over.remove(pkg)
@@ -46,6 +46,7 @@ class LimitWatch(private val needed: Int = 2) {
         val last = lastCheck[pkg]
         if (last != null && now - last < RECHECK_MS) return false
         lastCheck[pkg] = now
+        report(average)
         over.remove(pkg)
         return true
     }

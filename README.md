@@ -40,12 +40,18 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 
 > **Why Shizuku?** Creating trusted touch-enabled virtual displays, moving live tasks across displays, injecting touch input, and holding per-display wake locks require Android `shell` (ADB) or `root` privileges.
 
+### What's new in 1.7.0
+
+Open the app menu to see which settings follow **Global** defaults and which are **Custom**. Expand a row to change it. Games can use a separate limit while another game is in the panel (15 fps by default). Panel power options include 60 Hz and steady performance on supported devices. Hidden apps can be muted independently. Hinter removes its limits when you move a game to full screen.
+
+For troubleshooting, the device report and exported log include display and compatibility information. Reader rates describe frames received by the virtual display, not the game's internal rendering rate.
+
 ### Tested on
 
 | Phone | Android | Notes |
 |---|---|---|
-| Google Pixel 11 Pro XL | 17 | Main test phone. |
-| Samsung Galaxy S25 Ultra (One UI) | 17 | Anti-sleep runs through Android's VirtualDevice API. Samsung's game service can switch a game's mode by itself, which drops a frame-rate limit until Hinter sets it again (within about 20 s). |
+| Google Pixel 11 Pro XL | 17 | Main test phone, including 1.7.0 beta 8. |
+| Samsung Galaxy S25 Ultra (One UI) | 17 | Earlier versions tested. Samsung's game service can override frame-rate limits. One UI 9 testing for 1.7.0 is pending. |
 | Android Emulator (Pixel profile) | 17 | Used for every release: gesture and 3-button navigation, several screen sizes. |
 
 Other phones may work but are untested. Phone makers stop background apps in their own ways; the Status screen shows tips for Samsung, Xiaomi and OPPO/OnePlus/realme phones. If Hinter misbehaves on your phone, open a **[Device report](https://github.com/Grumb13/Hinter/issues/new?template=device_report.yml)** and attach the exported log (Logs → Export): its first lines and the `[Device]` line say what your phone offers Hinter.

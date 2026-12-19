@@ -431,10 +431,18 @@ class DisplayHelper {
             return dm.createVirtualDisplay(b.build())
         }
 
-        /** Whether Android's virtual_display_insets feature flag is on ("err:…" when unreadable). */
+        /**
+         * Whether Android's virtual_display_insets feature flag is on.
+         * "absent" = the AOSP flag class is not visible in this process (expected
+         * in public builds); "err:…" = another lookup failure.
+         */
         private fun insetsFlagState(): String = try {
             Class.forName("android.companion.virtualdevice.flags.Flags")
                 .getMethod("virtualDisplayInsets").invoke(null)?.toString() ?: "null"
+        } catch (e: ClassNotFoundException) {
+            "absent"
+        } catch (e: NoClassDefFoundError) {
+            "absent"
         } catch (e: Throwable) {
             "err:${e.javaClass.simpleName}"
         }

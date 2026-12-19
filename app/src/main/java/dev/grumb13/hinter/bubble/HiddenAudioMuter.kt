@@ -65,6 +65,10 @@ class HiddenAudioMuter(
         save(HashMap(current))
         val r = shell("$CMD set $pkg $OP $MUTED")
         if (isFailed(r)) {
+            if (dev.grumb13.hinter.services.commandUncertain(r)) {
+                log("sound change for $pkg uncertain; keeping restore entry")
+                return
+            }
             current.remove(pkg)
             save(HashMap(current))
             log("sound for $pkg not muted (rolled back): ${if (r == null) "no connection to Shizuku" else oneLine(r)}")

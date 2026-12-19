@@ -84,27 +84,27 @@ class ImageReaderConsumer(
         return ms to (if (ms > 0) frames * 1000.0 / ms else 0.0)
     }
 
-    // 1.6.6: when the hidden fps limit was in place (elapsedRealtime) and the frames by
-    // then; -1 = never. [rate] covers the whole hide, so the first moments at full
-    // speed made short hides look uncapped (17/12: 5 s at 64.5 fps with a 30 limit).
-    @Volatile
-    private var limitAt = -1L
-    @Volatile
-    private var limitFrames = 0L
+    // A segment belongs to one requested cap and phone power state, not the game itself.
+    private var segmentAt = startedAt
+    private var segmentFrames = 0L
+    private var segmentLabel: String? = null
 
-    /** 1.6.6: marks the moment the hidden fps limit was in place (the first call counts). */
-    fun markLimit() {
-        if (limitAt >= 0) return
-        limitFrames = frames
-        limitAt = SystemClock.elapsedRealtime()
-    }
-
-    /** 1.6.6: ms from the start to the limit, ms since then and the fps since then; null when never marked. */
-    fun rateSinceLimit(): Triple<Long, Long, Double>? {
-        val at = limitAt
-        if (at < 0) return null
-        val ms = SystemClock.elapsedRealtime() - at
-        return Triple(at - startedAt, ms, if (ms > 0) (frames - limitFrames) * 1000.0 / ms else 0.0)
+    /** Main thread. Only actual changes close a measurement, never a UI refresh. */
+    fun changeSegment(label: String?): String? {
+        if (segmentLabel == label) return null
+        val now = SystemClock.elapsedRealtime()
+        val count = frames
+        val ms = now - segmentAt
+        val previous = segmentLabel
+        val rate = (count - segmentFrames) * 1000.0 / ms.coerceAtLeast(1L)
+        segmentLabel = label
+        segmentAt = now
+        segmentFrames = count
+        lookedAt = now
+        lookedFrames = count
+        lastWindowMs = 0L
+        return if (previous == null || ms < 5000) null else java.lang.String.format(
+            java.util.Locale.ROOT, "reader received %.1f fps over %.1f s (%s)", rate, ms / 1000.0, previous)
     }
 
     override val surface: Surface

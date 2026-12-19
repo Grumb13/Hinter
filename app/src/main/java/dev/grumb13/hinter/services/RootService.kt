@@ -63,6 +63,7 @@ class RootService() : IRootService.Stub() {
             } catch (_: Exception) {
             }
             val out = StringBuffer()
+            val readFailed = java.util.concurrent.atomic.AtomicBoolean()
             val outThread = Thread({
                 try {
                     BufferedReader(InputStreamReader(p.inputStream)).use { r ->
@@ -72,6 +73,7 @@ class RootService() : IRootService.Stub() {
                         }
                     }
                 } catch (_: Exception) {
+                    readFailed.set(true)
                 }
             }, "rootsvc-stdout-read").apply {
                 isDaemon = true
@@ -79,12 +81,16 @@ class RootService() : IRootService.Stub() {
             }
             // Drain stderr concurrently so commands writing lots of stderr never deadlock the pipe,
             // while keeping stdout output identical to before.
+            val errorPrefix = StringBuffer()
             val errThread = Thread({
                 try {
                     p.errorStream.use { es ->
                         val buf = ByteArray(1024)
-                        while (es.read(buf) != -1) {
-                            // discard
+                        while (true) {
+                            val n = es.read(buf)
+                            if (n < 0) break
+                            // Only recognize known refusal categories. Never log raw stderr.
+                            if (errorPrefix.length < 1024) errorPrefix.append(String(buf, 0, n, Charsets.UTF_8))
                         }
                     }
                 } catch (_: Exception) {
@@ -101,9 +107,9 @@ class RootService() : IRootService.Stub() {
             }
             outThread.join(1000)
             errThread.join(1000)
-            val result = out.toString()
-            if (!finished && result.isEmpty()) "Error: command timed out after ${COMMAND_TIMEOUT_SEC}s"
-            else result
+            val status = if (finished) p.exitValue() else null
+            commandOutcome(status, if (status == 0) out.toString() else "$out $errorPrefix",
+                !outThread.isAlive && !errThread.isAlive && !readFailed.get())
         } catch (e: Exception) {
             "Error: " + e.message
         } finally {

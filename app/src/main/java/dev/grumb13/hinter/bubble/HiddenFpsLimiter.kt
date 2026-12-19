@@ -109,6 +109,10 @@ class HiddenFpsLimiter(
         persistState(current)
         val r = shell("$CMD set --fps $fps $pkg")
         if (isSetFailed(r)) {
+            if (dev.grumb13.hinter.services.commandUncertain(r)) {
+                log("fps limit for $pkg uncertain; keeping restore entry")
+                return
+            }
             current.remove(pkg)
             persistState(current)
             log("fps limit $fps for $pkg ($why) failed (rolled back): ${oneLine(r)}")
@@ -136,12 +140,12 @@ class HiddenFpsLimiter(
         val mode = currentMode(modes)
         if (mode != null && mode != CUSTOM) {
             val r = shell("$CMD set --fps $fps $pkg")
-            return if (isSetFailed(r)) "fps limit for $pkg: drew $drew fps against $fps and the game mode had become $mode; setting it again failed: ${oneLine(r)}"
-            else "fps limit for $pkg: drew $drew fps against $fps - the game mode had become $mode (not by Hinter), so the limit is set again"
+            return if (isSetFailed(r)) "fps limit for $pkg: reader received $drew fps against $fps and the game mode had become $mode; setting it again failed: ${oneLine(r)}"
+            else "fps limit for $pkg: reader received $drew fps against $fps - the game mode had become $mode (not by Hinter), so the limit is set again"
         }
         if (!explained.add(pkg)) return null
         val sf = if (uid != null) shell("/system/bin/dumpsys SurfaceFlinger --scheduler") else null
-        "fps limit for $pkg not held: drew $drew fps against $fps with the game mode ${mode ?: "unknown"}; SurfaceFlinger: ${sfSummary(sf, uid)}"
+        "fps limit for $pkg: reader received $drew fps against $fps with the game mode ${mode ?: "unknown"}; SurfaceFlinger: ${sfSummary(sf, uid)}"
     }
 
     /** Puts [pkg]'s previous game mode back; does nothing when this app never capped it. */

@@ -19,19 +19,41 @@ class MainActivity : AppCompatActivity() {
     private var selectedDestination = MainDestination.STATUS
     private var displayedDestination: MainDestination? = null
     private var autostartFinish: Runnable? = null
-    private var pendingDestination: MainDestination? = null
     /** 1.7.0: applies a dock tap just after the navigation view finishes its own click. */
     private val applySelectedDestination = Runnable {
         if (isFinishing || isDestroyed) return@Runnable
-        if (supportFragmentManager.isStateSaved) {
-            pendingDestination = selectedDestination
-            return@Runnable
-        }
-        val destination = pendingDestination ?: selectedDestination
-        pendingDestination = null
-        selectedDestination = destination
+        if (supportFragmentManager.isStateSaved) return@Runnable
+        val destination = selectedDestination
+        val changed = displayedDestination != destination
         showDestination(destination)
         syncDockSelection(destination)
+        if (changed && android.os.Build.VERSION.SDK_INT >= 34) {
+            try {
+                syncTabSurfaces()
+            } catch (e: RuntimeException) {
+                // A disappearing window must not prevent ordinary independent rendering.
+                android.util.Log.w("Hinter", "Tab surface sync unavailable", e)
+            }
+        }
+    }
+
+    /** The floating dock and the content have separate ViewRoots. Submit their next
+     * buffers together, even on a slow first inflation of a destination. */
+    @androidx.annotation.RequiresApi(34)
+    private fun syncTabSurfaces() {
+        val content = window.decorView
+        val dock = (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG)
+            as? GlassNavigationDialogFragment)?.dialog?.window?.decorView ?: return
+        if (!content.isShown || !dock.isShown) return
+        val pageSurface = content.rootSurfaceControl ?: return
+        val dockSurface = dock.rootSurfaceControl ?: return
+        val group = android.window.SurfaceSyncGroup("Hinter tabs")
+        try {
+            group.add(pageSurface) { content.invalidate() }
+            group.add(dockSurface) { dock.invalidate() }
+        } finally {
+            group.markSyncReady()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,10 +112,6 @@ class MainActivity : AppCompatActivity() {
      */
     private fun selectDestination(destination: MainDestination) {
         selectedDestination = destination
-        if (supportFragmentManager.isStateSaved) {
-            pendingDestination = destination
-            return
-        }
         main.removeCallbacks(applySelectedDestination)
         main.post(applySelectedDestination)
     }
@@ -134,13 +152,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResumeFragments() {
         super.onResumeFragments()
-        // A dock tap that arrived while the state was saved is applied here.
-        pendingDestination?.let {
-            pendingDestination = null
-            selectedDestination = it
-            showDestination(it)
-            syncDockSelection(it)
-        }
+        main.removeCallbacks(applySelectedDestination)
+        applySelectedDestination.run()
     }
 
     override fun onDestroy() {
@@ -159,7 +172,6 @@ class MainActivity : AppCompatActivity() {
         if (requested != null) {
             this.intent = Intent(intent).apply { removeExtra(EXTRA_DESTINATION) }
             selectDestination(requested)
-            syncDockSelection(requested)
         }
     }
 
@@ -175,7 +187,6 @@ class MainActivity : AppCompatActivity() {
             else -> null
         } ?: return super.onKeyShortcut(keyCode, event)
         selectDestination(destination)
-        syncDockSelection(destination)
         return true
     }
 
@@ -186,7 +197,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDestination(destination: MainDestination) {
         val existing = supportFragmentManager.findFragmentByTag(destination.fragmentTag)
-        if (displayedDestination == destination && existing != null && existing.isAdded && !existing.isHidden) {
+        if (displayedDestination == destination && existing?.isVisible == true &&
+            supportFragmentManager.primaryNavigationFragment === existing &&
+            supportFragmentManager.fragments.none { it !== existing && it.id == R.id.fragmentContainer && it.isVisible }
+        ) {
             return
         }
         val fragment = existing
@@ -212,7 +226,7 @@ class MainActivity : AppCompatActivity() {
             when (fragment) {
                 // StatusFragment refreshes in its own onResume (RESUMED is set above).
                 is AppearanceFragment -> fragment.refreshFromHost()
-                is SettingsFragment -> fragment.refreshFromHost()
+                // Settings refreshes once in onResume, like Status.
             }
         }
         transaction.commitNow()

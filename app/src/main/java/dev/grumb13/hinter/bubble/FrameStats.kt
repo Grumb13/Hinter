@@ -145,7 +145,7 @@ class FrameStats {
             for (i in 0 until topCount) {
                 if (i > 0) line.append(", ")
                 line.append(topGapMs[i]).append(" ms at ")
-                if (clock != null && wallNowMs != null) {
+                if (clock != null) {
                     val wall = wallNowMs - (nowNs - topEndNs[i]) / 1_000_000L
                     line.append(clock.format(Date(wall))).append(' ')
                 }

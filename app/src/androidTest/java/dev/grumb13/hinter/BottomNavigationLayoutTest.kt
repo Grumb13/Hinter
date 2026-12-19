@@ -313,6 +313,12 @@ class BottomNavigationLayoutTest {
                 val navigation = navigationInDock(activity)
                 listOf(R.id.nav_appearance, R.id.nav_settings, R.id.nav_status, R.id.nav_appearance).forEach { id ->
                     navigation.findViewById<View>(id).performClick()
+                    // Before the main loop applies this request the dock must still
+                    // describe the visible fragment, even during a burst of taps.
+                    val visible = activity.supportFragmentManager.primaryNavigationFragment
+                    val tags = mapOf(R.id.nav_status to "tab_status", R.id.nav_settings to "tab_settings",
+                        R.id.nav_appearance to "tab_appearance")
+                    assertEquals(visible?.tag, tags[navigation.selectedItemId])
                 }
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
