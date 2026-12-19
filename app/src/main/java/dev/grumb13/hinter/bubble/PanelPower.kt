@@ -1,5 +1,7 @@
 package dev.grumb13.hinter.bubble
 
+import android.content.Context
+import android.os.PowerManager
 import android.view.WindowManager
 
 /**
@@ -40,6 +42,16 @@ object PanelPower {
     /** True when this Android has an attribute for sustained performance (either form). */
     val canSustain: Boolean
         get() = (hintsField != null && sustainedHint != null) || (privateFlagsField != null && sustainedPrivateFlag != null)
+
+    /**
+     * True when "Steady performance" can work here: the window attribute exists and
+     * Android offers the mode. Settings and the app menu grey the choice out otherwise.
+     */
+    fun steadyAvailable(ctx: Context): Boolean = canSustain && try {
+        ctx.getSystemService(PowerManager::class.java).isSustainedPerformanceModeSupported
+    } catch (_: Exception) {
+        false
+    }
 
     /** Sets the cap on [p] ([hz] 0 = none). True when [p] changed. */
     fun setMaxRefreshRate(p: WindowManager.LayoutParams, hz: Float): Boolean {

@@ -3,7 +3,6 @@ package dev.grumb13.hinter
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.view.View
@@ -100,11 +99,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
      */
     private fun bindPanelPower(root: View) {
         val sixtyOk = PanelPower.canCapRefreshRate
-        val steadyOk = PanelPower.canSustain && try {
-            requireContext().getSystemService(PowerManager::class.java).isSustainedPerformanceModeSupported
-        } catch (_: Exception) {
-            false
-        }
+        val steadyOk = PanelPower.steadyAvailable(requireContext())
         bindSwitch(root, R.id.perfSixtySwitch, prefs.sixtyWhilePlaying, sixtyOk) {
             prefs.sixtyWhilePlaying = it
             ExtendService.instance?.controller?.onPanelPowerSettingsChanged()

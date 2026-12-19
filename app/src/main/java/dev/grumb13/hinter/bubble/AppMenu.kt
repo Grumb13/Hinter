@@ -172,7 +172,8 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                     true -> onLabel
                     false -> offLabel
                 }
-                Pill(label, v == c.own, wide = v == null, desc = "$title: $label") {
+                // 1.7.0: where the phone lacks it the row is shown but cannot be changed.
+                Pill(label, v == c.own, wide = v == null, desc = "$title: $label", enabled = c.available) {
                     listener.onToggle(pkg, t, v)
                 }
             }))
@@ -251,7 +252,10 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         }
     }
 
-    private class Pill(val label: String, val selected: Boolean, val wide: Boolean, val desc: String, val onTap: () -> Unit)
+    private class Pill(
+        val label: String, val selected: Boolean, val wide: Boolean, val desc: String,
+        val enabled: Boolean = true, val onTap: () -> Unit
+    )
 
     private fun section(title: String, note: String?): LinearLayout = LinearLayout(ctx).apply {
         orientation = VERTICAL
@@ -281,11 +285,12 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                 gravity = Gravity.CENTER
                 background = pillBg
                 setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), ctx.dp(7))
-                isClickable = true
-                isFocusable = true
+                isClickable = p.enabled
+                isFocusable = p.enabled
+                isEnabled = p.enabled
                 isSelected = p.selected
                 contentDescription = p.desc
-                setOnClickListener {
+                if (p.enabled) setOnClickListener {
                     LookAndroid.tick(this, look)
                     if (!p.selected) p.onTap()
                 }

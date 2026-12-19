@@ -124,13 +124,7 @@ class BubbleController(
     )
 
     /** 1.7.0: this phone can do "Steady performance" (Android has the mode and the window attribute). */
-    private val steadySupported: Boolean by lazy {
-        PanelPower.canSustain && try {
-            ctx.getSystemService(android.os.PowerManager::class.java).isSustainedPerformanceModeSupported
-        } catch (_: Exception) {
-            false
-        }
-    }
+    private val steadySupported: Boolean by lazy { PanelPower.steadyAvailable(ctx) }
 
     private val registry = SessionRegistry<BubbleSession> { it.pkg }
 
