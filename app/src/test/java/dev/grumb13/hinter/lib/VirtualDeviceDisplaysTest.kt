@@ -33,6 +33,35 @@ class VirtualDeviceDisplaysTest {
     }
 
     @Test
+    fun `any plain display of ours in group 0 means shared, whatever comes first`() {
+        val groups = mapOf(5 to 3, 6 to 0)
+        val (shared, why) = VirtualDeviceDisplays.sharesPhoneGroup(listOf(5, 6), { groups[it] }, { "false" })
+        assertEquals(true, shared)
+        assertEquals("display 6 is in group 0", why)
+    }
+
+    @Test
+    fun `own groups only means not shared`() {
+        val (shared, _) = VirtualDeviceDisplays.sharesPhoneGroup(listOf(5, 6), { 3 }, { "true" })
+        assertEquals(false, shared)
+    }
+
+    @Test
+    fun `nothing readable falls back to the flag, and an odd answer says so`() {
+        assertEquals(true, VirtualDeviceDisplays.sharesPhoneGroup(listOf(5), { null }, { "true\n" }).first)
+        val (shared, why) = VirtualDeviceDisplays.sharesPhoneGroup(emptyList(), { null }, { "Error: no such namespace" })
+        assertEquals(false, shared)
+        assertEquals("no display to look at; separate_timeouts unreadable (Error: no such namespace)", why)
+    }
+
+    @Test
+    fun `the device path tries again without trusted and own focus`() {
+        val moon = 1 or 2 or 8 or 512 or 1024 or 2048 or 16384 or 4096
+        assertEquals(listOf(17931, 1 or 2 or 8 or 512), VirtualDeviceDisplays.deviceFlagTries(moon))
+        assertEquals(listOf(1 or 2), VirtualDeviceDisplays.deviceFlagTries(1 or 2))
+    }
+
+    @Test
     fun `device display drops own group and always unlocked, keeps the rest`() {
         // Combination 0 with anti-sleep: PUBLIC|PRESENTATION|8|512|1024|2048|16384|4096.
         val moon = 1 or 2 or 8 or 512 or 1024 or 2048 or 16384 or 4096

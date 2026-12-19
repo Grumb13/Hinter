@@ -305,23 +305,30 @@ class DisplayHelper {
                 if (alwaysUnlocked) {
                     val (shared, why) = VirtualDeviceDisplays.sharesPhoneGroup(activeDisplays.keys.toList())
                     if (shared) {
-                        try {
-                            val (vd, report) = VirtualDeviceDisplays.create(
-                                name, width, height, dpi, surface, flagFallbacks.first(), cutout
-                            )
-                            val id = vd.display.displayId
-                            synchronized(displayLock) {
-                                activeDisplays[id] = vd
-                                activeSurfaces[id] = surface
-                                creationReports[id] = "$report ($why)"
+                        // 1.7.0: the usual flags, then without TRUSTED/OWN_FOCUS (at most two tries).
+                        val refused = ArrayList<String>()
+                        for (deviceFlags in VirtualDeviceDisplays.deviceFlagTries(flagFallbacks.first())) {
+                            try {
+                                val (vd, made) = VirtualDeviceDisplays.create(
+                                    name, width, height, dpi, surface, deviceFlags, cutout
+                                )
+                                val report = "$made flags=0x${Integer.toHexString(deviceFlags)}" +
+                                    (if (refused.isEmpty()) "" else " after ${refused.joinToString(" / ")}")
+                                val id = vd.display.displayId
+                                synchronized(displayLock) {
+                                    activeDisplays[id] = vd
+                                    activeSurfaces[id] = surface
+                                    creationReports[id] = "$report ($why)"
+                                }
+                                ownedSurface = null
+                                android.util.Log.d("HinterDebug", "Created VirtualDevice display $id: $report ($why)")
+                                return id
+                            } catch (t: Throwable) {
+                                refused += "0x${Integer.toHexString(deviceFlags)}: ${t.javaClass.simpleName}: ${t.message?.take(120)}"
                             }
-                            ownedSurface = null
-                            android.util.Log.d("HinterDebug", "Created VirtualDevice display $id: $report ($why)")
-                            return id
-                        } catch (t: Throwable) {
-                            deviceNote = "VIRTUAL_DEVICE failed (${t.javaClass.simpleName}: ${t.message?.take(160)}; $why), made the usual way"
-                            android.util.Log.w("HinterDebug", deviceNote)
                         }
+                        deviceNote = "VIRTUAL_DEVICE failed (${refused.joinToString(" / ")}; $why), made the usual way"
+                        android.util.Log.w("HinterDebug", deviceNote)
                     }
                 }
 

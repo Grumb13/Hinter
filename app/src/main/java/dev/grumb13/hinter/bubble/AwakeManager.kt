@@ -9,6 +9,7 @@ import dev.grumb13.hinter.R
 import dev.grumb13.hinter.lib.AwakeDisplayName
 import dev.grumb13.hinter.lib.ImageReaderConsumer
 import dev.grumb13.hinter.lib.MediaCore
+import dev.grumb13.hinter.lib.VirtualDeviceDisplays
 import dev.grumb13.hinter.services.ExtendService
 import dev.grumb13.hinter.services.IRootService
 import java.util.concurrent.ConcurrentHashMap
@@ -161,11 +162,13 @@ internal class AwakeManager(
                 val failedPkgs = ArrayList<String>()
                 drop.forEach { id ->
                     val out = shellOrNull(AwakeLocks.release(id))
-                    if (out != null) {
+                    // 1.7.0: only an answer that shows the lock counts; an "Error: ..." kept
+                    // the lock held while it was dropped from tracking (battery).
+                    if (AwakeLocks.answered(out)) {
                         awakeHeld.remove(id)
                         lines += "released on display $id: ${AwakeLocks.oneLine(out)}"
                     } else {
-                        lines += "release FAILED (no Shizuku) on display $id - keeping tracked"
+                        lines += "release FAILED on display $id (${if (out == null) "no Shizuku" else AwakeLocks.oneLine(out)}) - keeping tracked, tried again at the next look"
                     }
                 }
                 if (take.isNotEmpty()) {
@@ -181,7 +184,14 @@ internal class AwakeManager(
                                 lines += "not taken on display $id ($pkg): the bubble is shutting down"
                                 return@forEach
                             }
-                            val group = DisplayDiag.display(dump, id)?.groupId
+                            // 1.7.0: the app's own view of the display as a second source.
+                            val group = DisplayDiag.display(dump, id)?.groupId ?: VirtualDeviceDisplays.groupOf(id)
+                            if (group == null) {
+                                // Unreadable is not the phone's group: keep the user's choice,
+                                // take no lock, look again at the next sync.
+                                lines += "not taken yet on display $id ($pkg): its group could not be read - trying again at the next look"
+                                return@forEach
+                            }
                             if (!AwakeLocks.safeGroup(group)) {
                                 if (AwakeLocks.sharesPhoneGroup(group)) main.post { if (noteDisplayGroup(group)) explainNoAwake() }
                                 if (pkg != null) failedPkgs += pkg
@@ -197,7 +207,7 @@ internal class AwakeManager(
                             if (ok) awakeHeld.add(id)
                             else if (pkg != null) failedPkgs += pkg
                             lines += "${if (ok) "held" else "FAILED"} on display $id ($pkg, group $group): ${AwakeLocks.oneLine(out)}"
-                            if (ok && isShutDown() && shellOrNull(AwakeLocks.release(id)) != null) {
+                            if (ok && isShutDown() && AwakeLocks.answered(shellOrNull(AwakeLocks.release(id)))) {
                                 // Shut down while the acquire ran: let go at once.
                                 awakeHeld.remove(id)
                                 lines += "released again on display $id: the bubble shut down meanwhile"
@@ -256,7 +266,8 @@ internal class AwakeManager(
         val failed = ArrayList<Int>()
         held.forEach { id ->
             val out = shellOrNull(AwakeLocks.release(id))
-            if (out != null) {
+            // 1.7.0: an "Error: ..." answer is no release (see syncAwake).
+            if (AwakeLocks.answered(out)) {
                 awakeHeld.remove(id)
                 released += id
             } else {
@@ -265,7 +276,7 @@ internal class AwakeManager(
         }
         awakeNotifier.cancelAll()
         if (released.isNotEmpty()) log("anti-sleep wake locks released on displays $released ($why)")
-        if (failed.isNotEmpty()) log("anti-sleep wake lock release failed (no Shizuku) on displays $failed ($why)")
+        if (failed.isNotEmpty()) log("anti-sleep wake lock release failed on displays $failed ($why) - released at the next start")
     }
 
     private fun revertAwakeChoice(s: BubbleSession, targetAwake: Boolean, reshow: Boolean) {

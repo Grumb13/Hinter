@@ -79,18 +79,38 @@ object VirtualDeviceDisplays {
      * display of ours (not a device one) is in group 0, or - with none to
      * look at - Android's separate_timeouts flag is on.
      */
-    fun sharesPhoneGroup(ourDisplays: Collection<Int>): Pair<Boolean, String> {
-        val plain = ourDisplays.filterNot { isDeviceDisplay(it) }
-        for (id in plain) {
-            val g = groupOf(id) ?: continue
-            return (g == 0) to "display $id is in group $g"
+    fun sharesPhoneGroup(
+        ourDisplays: Collection<Int>,
+        group: (Int) -> Int? = ::groupOf,
+        separateTimeouts: () -> String = {
+            run(
+                "/system/bin/device_config", "get", "lse_desktop_experience",
+                "com.android.server.display.feature.flags.separate_timeouts"
+            )
         }
-        val flag = run(
-            "/system/bin/device_config", "get", "lse_desktop_experience",
-            "com.android.server.display.feature.flags.separate_timeouts"
-        ).trim()
-        return (flag == "true") to "no display to look at; separate_timeouts=$flag"
+    ): Pair<Boolean, String> {
+        // 1.7.0: every plain display counts, not only the first one that answers.
+        val seen = ourDisplays.filterNot { isDeviceDisplay(it) }.mapNotNull { id -> group(id)?.let { id to it } }
+        seen.firstOrNull { it.second == 0 }?.let { (id, _) -> return true to "display $id is in group 0" }
+        seen.firstOrNull()?.let { (id, g) -> return false to "display $id is in group $g" }
+        val flag = separateTimeouts().trim()
+        return when (flag) {
+            "true", "false" -> (flag == "true") to "no display to look at; separate_timeouts=$flag"
+            else -> false to "no display to look at; separate_timeouts unreadable (${flag.lineSequence().firstOrNull().orEmpty().take(80)})"
+        }
     }
+
+    /** OWN_FOCUS and TRUSTED: the parts of a display a stricter VirtualDevice may refuse. */
+    private const val FLAG_TRUSTED = 1024
+    private const val FLAG_OWN_FOCUS = 16384
+
+    /**
+     * 1.7.0: the flags the VirtualDevice path tries, in order: the usual ones, then
+     * without TRUSTED and OWN_FOCUS (a phone that refuses those would otherwise fall
+     * back to a plain display, which Samsung puts in the phone's own group).
+     */
+    fun deviceFlagTries(flags: Int): List<Int> =
+        listOf(deviceFlags(flags), deviceFlags(flags) and (FLAG_TRUSTED or FLAG_OWN_FOCUS).inv()).distinct()
 
     /** Creates a display through a VirtualDevice; throws with the reason when it cannot. */
     @SuppressLint("WrongConstant", "NewApi")
@@ -102,7 +122,13 @@ object VirtualDeviceDisplays {
         }
         val assoc = association()
         val vdm = manager()
-        val device = newDevice(vdm, assoc)
+        val device = try {
+            newDevice(vdm, assoc)
+        } catch (t: Throwable) {
+            // The association may have been revoked meanwhile: look it up again next time.
+            cachedAssociation = null
+            throw unwrap(t)
+        }
         try {
             val b = VirtualDisplayConfig.Builder(name, width, height, dpi)
                 .setFlags(deviceFlags(flags))
@@ -140,8 +166,18 @@ object VirtualDeviceDisplays {
         devices.keys.toList().forEach { closeFor(it) }
     }
 
+    // 1.7.0: looked up once per helper process (each lookup is a `cmd companiondevice`
+    // process with up to 10 s, and it ran for every anti-sleep display); dropped on failure.
+    @Volatile
+    private var cachedAssociation: Int? = null
+
     /** The shell's APP_STREAMING association: the existing one, else a new one. */
     private fun association(): Int {
+        cachedAssociation?.let { return it }
+        return findOrMakeAssociation().also { cachedAssociation = it }
+    }
+
+    private fun findOrMakeAssociation(): Int {
         parseAssociationId(run("/system/bin/cmd", "companiondevice", "list", "0"))?.let { return it }
         // Android 17 takes the MAC address and profile as positional arguments; the
         // help text also lists --mac-address/--profile, so that form is tried second.

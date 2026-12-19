@@ -27,12 +27,13 @@ object AwakeLocks {
     fun release(displayId: Int) = "/system/bin/cmd power set-wakelock release -d $displayId $TYPE"
 
     // "Display 34, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b3c held=true, refCount=1}"
-    private val LINE = Regex("""Display (-?\d+), wakelock type: ([A-Z_]+):.*\bheld=(true|false)""")
+    // 1.7.0: any letter case and spacing (a maker's build may print it differently).
+    private val LINE = Regex("""display\s+(-?\d+)\s*,\s*wakelock\s+type\s*:\s*([A-Za-z_]+)\s*:.*\bheld\s*=\s*(true|false)""", RegexOption.IGNORE_CASE)
 
     /** Bubble displays (id > 0) whose [TYPE] lock is held, from the output of [LIST]. */
     fun held(listOutput: String?): List<Int> = listOutput.orEmpty().lineSequence()
         .mapNotNull { LINE.find(it) }
-        .filter { it.groupValues[2] == TYPE && it.groupValues[3] == "true" }
+        .filter { it.groupValues[2].equals(TYPE, ignoreCase = true) && it.groupValues[3].equals("true", ignoreCase = true) }
         .map { it.groupValues[1].toInt() }
         .filter { it > 0 }
         .distinct()

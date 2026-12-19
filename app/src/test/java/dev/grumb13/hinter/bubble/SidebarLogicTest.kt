@@ -42,6 +42,14 @@ class SidebarLogicTest {
     }
 
     @Test
+    fun heldLocksAreFoundInAnotherSpelling() {
+        val out = "Wakelocks:\n" +
+            "display 34, Wakelock Type: screen_bright_wake_lock: WakeLock{1a2b HELD=TRUE, refCount=1}\n" +
+            "Display 35, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2c held=false, refCount=0}\n"
+        assertEquals(listOf(34), AwakeLocks.held(out))
+    }
+
+    @Test
     fun answerMustShowTheLockAndNoError() {
         assertTrue(AwakeLocks.answered("WakeLock{1a2b held=true, refCount=1}"))
         assertFalse(AwakeLocks.answered(null))
