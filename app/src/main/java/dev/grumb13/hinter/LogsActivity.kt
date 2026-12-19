@@ -79,7 +79,10 @@ class LogsActivity : AppCompatActivity() {
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            // 1.7.0: edge to edge the window is not resized for the keyboard, so the
+            // list ends above it here, or its last lines could not be scrolled into view.
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, maxOf(systemBars.bottom, ime.bottom))
             insets
         }
         findViewById<View>(R.id.logsBack).setOnClickListener { finish() }
