@@ -171,7 +171,6 @@ class ExtendService : Service(), BubbleController.Host {
                 serviceIo.execute {
                     if (destroyed) return@execute
                     registerWithWatchdog()
-                    logDevice()
                     releaseOrphanedDisplays()
                     grantOwnPerms()
                     main.post {
@@ -180,6 +179,8 @@ class ExtendService : Service(), BubbleController.Host {
                         controller.start()
                         updateNotification(controller.sessionCount)
                     }
+                    // 1.7.0: only a log line, so it no longer holds up the bubble's start.
+                    if (!destroyed) logDevice()
                 }
             } catch (_: Exception) {
                 main.post {
@@ -496,18 +497,24 @@ class ExtendService : Service(), BubbleController.Host {
             }
             MediaCore.mInstance = null
         }
-        if (liveSvc != null) {
-            val t = Thread({
-                try { liveSvc.destroyAllVirtualDisplays() } catch (_: Throwable) {}
+        val t = liveSvc?.let {
+            Thread({
+                try { it.destroyAllVirtualDisplays() } catch (_: Throwable) {}
             }, "extend-destroy-displays").apply {
                 isDaemon = true
                 start()
             }
-            // Unbinding below removes the root process, so let the release finish first.
-            // The join ends as soon as it does; the cap only bounds a hung Shizuku.
-            try { t.join(DESTROY_ALL_MAX_MS) } catch (_: InterruptedException) {}
+        }
+        // Unbinding below removes the root process, so let the bubble's cleanup and the
+        // display release finish first. 1.7.0: both run at once against one deadline
+        // (they were waited for one after the other, up to 2 s + 1.5 s on this thread).
+        // The waits end as soon as the work does; the cap only bounds a hung Shizuku.
+        val deadline = android.os.SystemClock.uptimeMillis() + TEARDOWN_MAX_MS
+        if (controllerLazy.isInitialized()) controller.awaitCleanup(deadline)
+        if (t != null) {
+            try { t.join((deadline - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1L)) } catch (_: InterruptedException) {}
             if (t.isAlive) {
-                logging.i("Releasing the virtual displays was still running after $DESTROY_ALL_MAX_MS ms; unbinding anyway", "ExtendService")
+                logging.i("Releasing the virtual displays was still running after $TEARDOWN_MAX_MS ms; unbinding anyway", "ExtendService")
             }
         }
         // unbindUserService(remove = true) alone only asks Shizuku to remove the
@@ -539,8 +546,11 @@ class ExtendService : Service(), BubbleController.Host {
 
     companion object {
         private const val TOAST_ERROR_MAX_CHARS = 120
-        /** Upper bound for releasing every virtual display at teardown (ends early when done). */
-        private const val DESTROY_ALL_MAX_MS = 1500L
+        /**
+         * Upper bound for the bubble's cleanup (wake locks, fps limits, sound) and the
+         * release of every virtual display at teardown, which run at once (ends early when done).
+         */
+        private const val TEARDOWN_MAX_MS = 2000L
 
         /** How long a bind may go unanswered before it is asked again (a normal one takes 0.1-0.6 s). */
         private const val BIND_ANSWER_MS = 10_000L

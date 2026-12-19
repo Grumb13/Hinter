@@ -452,6 +452,9 @@ class BubbleController(
     fun shutdown() {
         isShutDown = true
         running = false
+        // 1.7.0: like closeAll - the shown app's display leaves the panel's surface
+        // before the panel goes, so it never draws into an abandoned one.
+        shownKey?.let { park(it, hidden = false) }
         shownKey = null
         panelSurface = null
         pickerOpen = false
@@ -514,13 +517,10 @@ class BubbleController(
                 isDaemon = true
                 start()
             }
-            // The service unbinds (and Shizuku removes the root process) right after
-            // this returns, so give the commands time to finish. The join ends as soon
-            // as they do; the cap only bounds a hung Shizuku.
-            try { cleanupThread.join(SHUTDOWN_CLEANUP_MAX_MS) } catch (_: InterruptedException) {}
-            if (cleanupThread.isAlive) {
-                log("wake-lock / fps-cap cleanup still running after $SHUTDOWN_CLEANUP_MAX_MS ms - leftovers are cleared at the next start")
-            }
+            // 1.7.0: joined by awaitCleanup(), while the service releases the displays at
+            // the same time (a wake lock is released by display id, the display may be gone:
+            // PowerManagerShellCommand.java:213-256), instead of one wait after the other.
+            shutdownCleanup = cleanupThread
         } else {
             awakeManager.releaseAllAwake("the bubble shut down")
         }
@@ -530,6 +530,22 @@ class BubbleController(
             log("tap positions are no longer logged (switched off with the bubble)")
         }
         log("bubble shut down")
+    }
+
+    private var shutdownCleanup: Thread? = null
+
+    /**
+     * 1.7.0: waits for [shutdown]'s cleanup (wake locks, fps limits, sound) until
+     * [deadline] (uptime ms). The service unbinds - and Shizuku removes the root
+     * process - right after, so the commands get that long; it ends as soon as they do.
+     */
+    fun awaitCleanup(deadline: Long) {
+        val t = shutdownCleanup ?: return
+        shutdownCleanup = null
+        try { t.join((deadline - SystemClock.uptimeMillis()).coerceAtLeast(1L)) } catch (_: InterruptedException) {}
+        if (t.isAlive) {
+            log("wake-lock / fps-cap / sound cleanup still running when the wait ended - leftovers are cleared at the next start")
+        }
     }
 
     /** Stops every app in the bubble (main screen "turn off"). */
@@ -2652,8 +2668,6 @@ class BubbleController(
 
     private companion object {
         const val TAG = "Bubble"
-        /** Upper bound for the wake-lock / fps-cap cleanup at shutdown (ends early when done). */
-        const val SHUTDOWN_CLEANUP_MAX_MS = 2000L
         /** A stopped app's display is released this long after its tasks are cleared (as MediaCore did). */
         const val STOP_RELEASE_DELAY_MS = 250L
         /** Lab 8d: a stuck app starts again this long after it was stopped. */
