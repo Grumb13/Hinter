@@ -127,8 +127,9 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
     fun appear() {
         magnetized = false
         circle.scaleX = 1f; circle.scaleY = 1f
-        visibility = VISIBLE
+        // Cancel first: a running disappear() then never gets to hide it again.
         animate().cancel()
+        visibility = VISIBLE
         animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
     }
 
