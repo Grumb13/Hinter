@@ -17,11 +17,11 @@ class DeviceCheckTest {
     fun hiddenMethodsAllFoundOrNamed() {
         val total = DeviceCheck.HIDDEN_METHODS.size
         assertEquals(emptyList<String>(), DeviceCheck.missingMethods { _, _ -> true })
-        assertEquals("all $total found", DeviceCheck.hiddenSummary(emptyList(), total))
+        assertEquals("all $total found (app process only)", DeviceCheck.hiddenSummary(emptyList(), total))
         val missing = DeviceCheck.missingMethods { cls, m -> !(cls.endsWith("VirtualDisplayConfig\$Builder") && m == "setDisplayCutout") }
         assertEquals(listOf("VirtualDisplayConfig.Builder.setDisplayCutout"), missing)
         assertEquals(
-            "${total - 1} of $total found, missing VirtualDisplayConfig.Builder.setDisplayCutout",
+            "${total - 1} of $total found, missing VirtualDisplayConfig.Builder.setDisplayCutout (app process only)",
             DeviceCheck.hiddenSummary(missing, total)
         )
     }
@@ -31,6 +31,8 @@ class DeviceCheckTest {
         assertEquals("needs Android 13", DeviceCheck.gameModeName(31, null))
         assertEquals("no answer", DeviceCheck.gameModeName(37, null))
         assertEquals("available", DeviceCheck.gameModeName(37, "dev.grumb13.hinter is not of game type\n"))
+        // The same answer with an "Error:" in front still proves that the command exists.
+        assertEquals("available", DeviceCheck.gameModeName(37, "Error: package dev.grumb13.hinter is not of game type\n"))
         assertEquals("missing", DeviceCheck.gameModeName(37, "cmd: Can't find service: game"))
         assertEquals("refused (Error: command not allowed: /system/bin/cmd)",
             DeviceCheck.gameModeName(37, "Error: command not allowed: /system/bin/cmd\n"))

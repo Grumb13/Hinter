@@ -87,9 +87,10 @@ object DeviceCheck {
         HIDDEN_METHODS.filterNot { (cls, method) -> has(cls, method) }
             .map { (cls, method) -> cls.substringAfterLast('.').replace('$', '.') + "." + method }
 
+    /** 1.7.0: says where it looked - the helper process (where the engine runs) is not checked. */
     fun hiddenSummary(missing: List<String>, total: Int): String =
-        if (missing.isEmpty()) "all $total found"
-        else "${total - missing.size} of $total found, missing ${missing.joinToString(", ")}"
+        (if (missing.isEmpty()) "all $total found"
+        else "${total - missing.size} of $total found, missing ${missing.joinToString(", ")}") + " (app process only)"
 
     /** The app process has the hidden-API exemption (HinterApplication), so hidden members are listed. */
     private fun hasMethod(cls: String, name: String): Boolean = try {
@@ -105,6 +106,8 @@ object DeviceCheck {
         return when {
             sdk < 33 -> "needs Android 13"
             a == null -> "no answer"
+            // 1.7.0: Hinter is no game, so the answer refuses it - with or without "Error:".
+            a.contains("not of game type", ignoreCase = true) -> "available"
             a.startsWith("Error") -> "refused (${a.take(60)})"
             a.contains("Can't find service", ignoreCase = true) || a.contains("Unknown command", ignoreCase = true) -> "missing"
             else -> "available"
