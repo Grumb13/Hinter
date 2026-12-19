@@ -22,6 +22,11 @@ import java.lang.reflect.Method
  * display. getRunningTasks still lists an excluded task (emulator, 18/12-26),
  * so Hinter's own task lookups are unaffected.
  *
+ * Close needs [giveBack] first: getRecentTasks never lists a force-excluded
+ * task, not even with RECENT_WITH_EXCLUDED (RecentTasks.isVisibleRecentTask,
+ * android17-release :1548), and ActivityHelper.removePackageTask finds the
+ * tasks it removes through getRecentTasks.
+ *
  * Runs in the shell process (MANAGE_ACTIVITY_TASKS). Only tasks this object
  * excluded are ever given back, so tasks the system itself excludes (system
  * bubbles, desktop windowing) are never touched.
@@ -56,6 +61,16 @@ object RecentsExclusion {
         val forget = excluded.filter { it !in byId }.toSet()
         return Plan(exclude, restore, forget)
     }
+
+    /** A running task and the packages it belongs to (base activity and base intent). */
+    data class TaskApp(val taskId: Int, val packages: Set<String>)
+
+    /** Pure decision for [giveBack]: the tasks of [pkg] that this object hid. */
+    fun giveBackPlan(tasks: List<TaskApp>, pkg: String, excluded: Set<Int>): Set<Int> =
+        tasks.asSequence()
+            .filter { it.taskId in excluded && pkg in it.packages }
+            .map { it.taskId }
+            .toSet()
 
     private val lock = Any()
     private val excluded = HashSet<Int>()
@@ -98,21 +113,59 @@ object RecentsExclusion {
             Log.i(TAG, lastLog)
             lastLog
         } catch (e: Throwable) {
-            val cause = (e as? InvocationTargetException)?.targetException ?: e
-            val msg = "${cause.javaClass.simpleName}: ${cause.message}".take(160)
-            lastLog = if (cause is ReflectiveOperationException || cause is SecurityException ||
-                cause is LinkageError
-            ) {
-                // A missing hidden API or a refused permission does not change
-                // while this process lives: stop trying, nothing else changes.
-                "recents: not available on this Android ($msg)".also { unavailable = it }
-            } else {
-                "recents: sync failed ($msg)"
-            }
-            Log.w(TAG, lastLog)
-            lastLog
+            failed(e, "sync")
         }
     }
+
+    /**
+     * Gives [pkg]'s hidden tasks back to Recents at once, right before Close
+     * removes them (see the class comment). Never throws.
+     */
+    fun giveBack(ctx: Context, pkg: String): String = synchronized(lock) {
+        if (excluded.isEmpty()) return "recents: nothing hidden"
+        unavailable?.let { return it }
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            @Suppress("DEPRECATION")
+            val running = am.getRunningTasks(100)
+            val byId = running.associateBy { it.taskId }
+            val ids = giveBackPlan(running.map { TaskApp(it.taskId, packagesOf(it)) }, pkg, excluded)
+            if (ids.isEmpty()) return "recents: nothing of $pkg hidden"
+            val wct = api.newTransaction()
+            for (id in ids) api.set(wct, tokenOf(byId.getValue(id)), false)
+            api.apply(wct)
+            excluded.removeAll(ids)
+            lastLog = "recents: gave back ${ids.sorted()} before closing $pkg, hidden now ${excluded.sorted()}"
+            Log.i(TAG, lastLog)
+            lastLog
+        } catch (e: Throwable) {
+            failed(e, "giving back $pkg")
+        }
+    }
+
+    /** Records a failure; a missing hidden API or a refused permission stops all later calls. */
+    private fun failed(e: Throwable, what: String): String {
+        val cause = (e as? InvocationTargetException)?.targetException ?: e
+        val msg = "${cause.javaClass.simpleName}: ${cause.message}".take(160)
+        lastLog = if (cause is ReflectiveOperationException || cause is SecurityException ||
+            cause is LinkageError
+        ) {
+            // A missing hidden API or a refused permission does not change
+            // while this process lives: stop trying, nothing else changes.
+            "recents: not available on this Android ($msg)".also { unavailable = it }
+        } else {
+            "recents: $what failed ($msg)"
+        }
+        Log.w(TAG, lastLog)
+        return lastLog
+    }
+
+    /** The same package match as ActivityHelper.removePackageTask. */
+    private fun packagesOf(t: ActivityManager.RunningTaskInfo): Set<String> = setOfNotNull(
+        t.baseActivity?.packageName,
+        t.baseIntent?.component?.packageName,
+        t.baseIntent?.`package`,
+    )
 
     private fun displayOf(t: ActivityManager.RunningTaskInfo): Int? = try {
         t.javaClass.getField("displayId").getInt(t)

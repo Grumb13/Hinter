@@ -300,9 +300,12 @@ class RootService() : IRootService.Stub() {
 
     override fun exitTasks(packageName: String): String {
         try {
+            // A task hidden from Recents is invisible to removePackageTask's lookup
+            // (getRecentTasks): give it back first, or Close leaves the app running.
+            val recents = RecentsExclusion.giveBack(requireCtx(), packageName)
             ActivityHelper.removePackageTask(requireCtx(), packageName)
             recentsSoon(RECENTS_AFTER_MOVE_MS)
-            return "success"
+            return "success ($recents)"
         } catch (e: Exception) {
             return "Error: ${e.message}"
         }

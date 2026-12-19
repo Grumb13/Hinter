@@ -1,5 +1,6 @@
 package dev.grumb13.hinter.lib
 
+import dev.grumb13.hinter.lib.RecentsExclusion.TaskApp
 import dev.grumb13.hinter.lib.RecentsExclusion.TaskSpot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,5 +52,23 @@ class RecentsExclusionTest {
         // Tasks the system excludes itself (system bubbles) are not in [excluded].
         val p = RecentsExclusion.plan(listOf(TaskSpot(7, 0), TaskSpot(8, 0)), bubbles, excluded = emptySet())
         assertTrue(p.isEmpty)
+    }
+
+    @Test
+    fun `Close gets back only the closing app's hidden tasks`() {
+        val tasks = listOf(
+            TaskApp(32, setOf("com.game")),
+            TaskApp(33, setOf("com.game")),
+            TaskApp(40, setOf("com.other")),
+            TaskApp(5, setOf("com.game")), // on the main screen, never hidden by Hinter
+        )
+        val ids = RecentsExclusion.giveBackPlan(tasks, "com.game", excluded = setOf(32, 33, 40))
+        assertEquals(setOf(32, 33), ids)
+    }
+
+    @Test
+    fun `Close of an app with nothing hidden changes nothing`() {
+        val tasks = listOf(TaskApp(5, setOf("com.game")))
+        assertTrue(RecentsExclusion.giveBackPlan(tasks, "com.game", excluded = emptySet()).isEmpty())
     }
 }
