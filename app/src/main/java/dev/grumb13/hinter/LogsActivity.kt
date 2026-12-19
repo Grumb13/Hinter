@@ -24,6 +24,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.grumb13.hinter.adapters.LogAdapter
 import dev.grumb13.hinter.lib.DeviceCheck
 import dev.grumb13.hinter.lib.LogExport
+import dev.grumb13.hinter.lib.LogFilter
 import dev.grumb13.hinter.lib.Logging
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -108,7 +109,7 @@ class LogsActivity : AppCompatActivity() {
         }
         searchField.doOnTextChanged { text, _, _, _ ->
             searchQuery = text?.toString()?.trim().orEmpty()
-            applyFilters()
+            scheduleSearch()
         }
         levelFilterGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
@@ -198,6 +199,8 @@ class LogsActivity : AppCompatActivity() {
         clearDialog = null
         reloadRunnable?.let { main.removeCallbacks(it) }
         reloadRunnable = null
+        searchRunnable?.let { main.removeCallbacks(it) }
+        searchRunnable = null
         // Graceful shutdown so an in-flight log export or clear completes cleanly without truncating files.
         io.shutdown()
         super.onDestroy()
@@ -213,26 +216,43 @@ class LogsActivity : AppCompatActivity() {
         main.postDelayed(r, 250)
     }
 
+    /** 1.7.0: filters on [io] (the whole log, every key press, used to run on the UI thread). */
     private fun applyFilters() {
         val level = selectedLevel
-        val q = searchQuery.lowercase(Locale.ROOT)
+        val q = searchQuery
+        val logs = loadedLogs
+        val seq = filterSeq.incrementAndGet()
         if (level == null && q.isEmpty()) {
-            logAdapter.setLogs(loadedLogs)
+            logAdapter.setLogs(logs)
             return
         }
-        val filtered = LinkedHashMap<String, String>()
-        for ((k, v) in loadedLogs) {
-            if (level != null) {
-                val sep = k.lastIndexOf('|')
-                val entryLevel = if (sep >= 0) Logging.Level.fromKey(k.substring(sep + 1)) else null
-                if (entryLevel != level) continue
+        try {
+            io.execute {
+                val filtered = LogFilter.apply(logs, level, q)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || seq != filterSeq.get()) return@runOnUiThread
+                    logAdapter.setLogs(filtered)
+                }
             }
-            if (q.isNotEmpty() && !v.lowercase(Locale.ROOT).contains(q) && !k.lowercase(Locale.ROOT).contains(q)) {
-                continue
-            }
-            filtered[k] = v
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The page is closing.
         }
-        logAdapter.setLogs(filtered)
+    }
+
+    /** Lets an older filter pass be discarded when a newer one (or a reload) has started. */
+    private val filterSeq = AtomicInteger(0)
+
+    private var searchRunnable: Runnable? = null
+
+    /** 1.7.0: the search runs 150 ms after the last key press, not on every one. */
+    private fun scheduleSearch() {
+        searchRunnable?.let { main.removeCallbacks(it) }
+        val r = Runnable {
+            searchRunnable = null
+            if (!isFinishing && !isDestroyed) applyFilters()
+        }
+        searchRunnable = r
+        main.postDelayed(r, SEARCH_DELAY_MS)
     }
 
     fun updateLogView() {
@@ -247,5 +267,9 @@ class LogsActivity : AppCompatActivity() {
                 applyFilters()
             }
         }
+    }
+
+    private companion object {
+        const val SEARCH_DELAY_MS = 150L
     }
 }
