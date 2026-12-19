@@ -77,6 +77,9 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         stopPolling()
         turnOffDialog?.dismiss()
         turnOffDialog = null
+        // The rows belong to the old view: a new view builds its own.
+        runningRows.clear()
+        runningShown = null
         super.onDestroyView()
     }
 
@@ -214,58 +217,70 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         if (shown == runningShown) return
         runningShown = shown
         val list = root.findViewById<LinearLayout>(R.id.runningList)
-        list.removeAllViews()
-        apps.forEach { list.addView(runningRow(it)) }
+        // 1.7.0: the same apps in the same order keep their rows; only what changed
+        // (the fps every look, the limit, the ring colour) is written again.
+        if (runningRows.keys.toList() != apps.map { it.pkg } || list.childCount != apps.size) {
+            list.removeAllViews()
+            runningRows.clear()
+            val (primary, secondary) = shellTextColors()
+            apps.forEach { app ->
+                val row = runningRow(app, primary, secondary)
+                runningRows[app.pkg] = row
+                list.addView(row.root)
+            }
+        }
+        apps.forEach { app -> runningRows[app.pkg]?.let { bindRunning(it, app) } }
     }
 
-    private fun runningRow(app: StatusApp): View {
-        val ctx = requireContext()
-        val density = resources.displayMetrics.density
-        fun px(dp: Int) = (dp * density).toInt()
+    /** One "In the bubble now" row's views ([bindRunning] fills them). */
+    private class RunningRow(
+        val root: View, val ring: GradientDrawable, val label: TextView, val limit: TextView, val fps: TextView
+    )
+
+    /** 1.7.0: pkg -> its row, in the order shown; cleared with the view. */
+    private val runningRows = LinkedHashMap<String, RunningRow>()
+
+    private fun shellTextColors(): Pair<ColorStateList?, ColorStateList?> {
         var primary: ColorStateList? = null
         var secondary: ColorStateList? = null
-        ctx.withStyledAttributes(attrs = R.styleable.ShellText) {
+        requireContext().withStyledAttributes(attrs = R.styleable.ShellText) {
             primary = getColorStateList(R.styleable.ShellText_android_textColorPrimary)
             secondary = getColorStateList(R.styleable.ShellText_android_textColorSecondary)
         }
-        // Green ring = runs freely, amber = a frame-rate limit holds it (the orb's dot colours).
-        val accent = ContextCompat.getColor(ctx, if (app.capped) R.color.status_capped else R.color.live)
-        val fpsText = app.fps?.let { getString(R.string.main_running_fps, it) } ?: getString(R.string.main_running_fps_unknown)
-        val limitText = when {
-            app.limit != null -> getString(R.string.main_running_limit, app.limit)
-            app.capped -> getString(R.string.main_running_limit_on)
-            else -> null
-        }
+        return primary to secondary
+    }
+
+    private fun runningRow(app: StatusApp, primary: ColorStateList?, secondary: ColorStateList?): RunningRow {
+        val ctx = requireContext()
+        val density = resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).toInt()
+        val ringBg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         val ring = FrameLayout(ctx).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setStroke(px(2), accent)
-            }
+            background = ringBg
             // Its own copy: one Drawable shared with the sidebar would follow whichever view drew it last.
             addView(ImageView(ctx).apply { setImageDrawable(app.icon?.constantState?.newDrawable()?.mutate() ?: app.icon) }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
         }
+        val label = TextView(ctx).apply {
+            textSize = 15f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            primary?.let { setTextColor(it) }
+        }
+        val limit = TextView(ctx).apply {
+            textSize = 12f
+            secondary?.let { setTextColor(it) }
+        }
         val texts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(ctx).apply {
-                text = app.label
-                textSize = 15f
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                primary?.let { setTextColor(it) }
-            })
-            if (limitText != null) addView(TextView(ctx).apply {
-                text = limitText
-                textSize = 12f
-                secondary?.let { setTextColor(it) }
-            })
+            addView(label)
+            addView(limit)
         }
         val fps = TextView(ctx).apply {
-            text = fpsText
             textSize = 15f
             fontFeatureSettings = "tnum"
             primary?.let { setTextColor(it) }
         }
-        return LinearLayout(ctx).apply {
+        val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(52)
@@ -276,15 +291,33 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             // TalkBack reads the row as one line: "Souls, 30 fps, Limit 30 fps".
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             isScreenReaderFocusable = true
-            contentDescription = listOfNotNull(
-                app.label,
-                if (app.fps != null) fpsText else getString(R.string.main_running_fps_unknown_desc),
-                limitText,
-            ).joinToString(", ")
             ring.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             texts.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             fps.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        return RunningRow(root, ringBg, label, limit, fps)
+    }
+
+    private fun bindRunning(row: RunningRow, app: StatusApp) {
+        val ctx = requireContext()
+        // Green ring = runs freely, amber = a frame-rate limit holds it (the orb's dot colours).
+        val accent = ContextCompat.getColor(ctx, if (app.capped) R.color.status_capped else R.color.live)
+        row.ring.setStroke((2 * resources.displayMetrics.density).toInt(), accent)
+        val fpsText = app.fps?.let { getString(R.string.main_running_fps, it) } ?: getString(R.string.main_running_fps_unknown)
+        val limitText = when {
+            app.limit != null -> getString(R.string.main_running_limit, app.limit)
+            app.capped -> getString(R.string.main_running_limit_on)
+            else -> null
+        }
+        row.label.text = app.label
+        row.limit.text = limitText
+        row.limit.visibility = if (limitText == null) View.GONE else View.VISIBLE
+        row.fps.text = fpsText
+        row.root.contentDescription = listOfNotNull(
+            app.label,
+            if (app.fps != null) fpsText else getString(R.string.main_running_fps_unknown_desc),
+            limitText,
+        ).joinToString(", ")
     }
 
     /** 1.6.7: all three ready = one line ("All set"), the rows on a tap; anything missing shows the rows. */

@@ -323,8 +323,14 @@ class Prefs(val context: Context) {
 
     /** Lab 9: the overlay's look and feel (bubble/Look.kt). */
     var look: dev.grumb13.hinter.bubble.LookSettings
-        get() = dev.grumb13.hinter.bubble.LookSettings.fromMap(prefs.all)
+        // 1.7.0: parsed once (it reads ~40 keys from a copy of the whole file), shared by
+        // every Prefs; only this setter writes these keys, and it drops the copy.
+        get() {
+            watchLook(prefs)
+            return lookCache ?: dev.grumb13.hinter.bubble.LookSettings.fromMap(prefs.all).also { lookCache = it }
+        }
         set(value) {
+            lookCache = null
             prefs.edit {
                 dev.grumb13.hinter.bubble.LookSettings.colorPrefKeys.forEach { remove(it) }
                 value.toMap().forEach { (k, v) ->
@@ -388,6 +394,21 @@ class Prefs(val context: Context) {
         }
 
     companion object {
+        @Volatile
+        private var lookCache: dev.grumb13.hinter.bubble.LookSettings? = null
+        private var lookWatched = false
+
+        // Held here: SharedPreferences keeps its listeners only weakly. Any other change of
+        // the file (a restored backup) drops the parsed look too.
+        private val lookWatch = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> lookCache = null }
+
+        private fun watchLook(p: SharedPreferences) = synchronized(lookWatch) {
+            if (!lookWatched) {
+                p.registerOnSharedPreferenceChangeListener(lookWatch)
+                lookWatched = true
+            }
+        }
+
         private class FpsKeys(val on: String, val fps: String, val legacy: String?, val legacySwitch: String?, val perApp: String)
 
         private val FPS_KEYS = mapOf(
