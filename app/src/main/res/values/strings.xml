@@ -53,6 +53,8 @@
     <string name="main_perf_res_value">%1$d %%</string>
     <string name="main_perf_hidden">Hidden games</string>
     <string name="main_perf_hidden_desc">Games in the bubble that you are not looking at. They get full speed back when you open them.</string>
+    <string name="main_perf_playing">While you play</string>
+    <string name="main_perf_playing_desc">The other hidden games while a game is shown in the panel. Back to the row above when the panel closes.</string>
     <string name="main_perf_screen_off">Screen off</string>
     <string name="main_perf_screen_off_desc">Games you keep running with the moon while the phone screen is off. With both rows on, the lower limit applies; only the row above when the screen comes on again.</string>
     <string name="main_perf_hot">When the phone is hot</string>
@@ -106,6 +108,7 @@
     <string name="app_menu_hidden">Hidden</string>
     <string name="app_menu_screen_off">Screen off</string>
     <string name="app_menu_hot">When hot</string>
+    <string name="app_menu_playing">While you play</string>
     <string name="app_menu_global">Global (%1$s)</string>
     <string name="app_menu_off">Off</string>
     <string name="app_menu_follows">follows Settings</string>

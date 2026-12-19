@@ -13,6 +13,7 @@ package dev.grumb13.hinter.bubble
  * - [Kind.SCREEN_OFF]: hidden apps kept running with the moon (anti-sleep) while the
  *   phone screen is off. Apps without the moon sleep then anyway.
  * - [Kind.HOT]: the app shown in the panel, from [HOT_FROM_STATUS] on.
+ * - [Kind.PLAYING] (1.7.0): hidden games while another game is shown in the panel.
  *
  * When several rows apply, the lowest limit wins. Pure, so it is unit-tested.
  */
@@ -32,7 +33,10 @@ object FpsPolicy {
     enum class Kind(val choices: IntArray, val default: Row) {
         HIDDEN(intArrayOf(60, 45, 30, 15), Row(true, FIRST_ON)),
         SCREEN_OFF(intArrayOf(60, 45, 30, 15), Row(true, FIRST_ON)),
-        HOT(intArrayOf(60, 45, 30), Row(false, FIRST_ON))
+        HOT(intArrayOf(60, 45, 30), Row(false, FIRST_ON)),
+
+        /** 1.7.0, Marco 19/12: on from the start at 15. */
+        PLAYING(intArrayOf(30, 15), Row(true, 15))
     }
 
     /** One Performance row: switched [on], and the [fps] it limits to when on. */
@@ -51,7 +55,7 @@ object FpsPolicy {
      * Nothing stored at all gives [Kind.default].
      */
     fun row(kind: Kind, storedOn: Boolean?, storedFps: Int?, legacyFps: Int?, legacySwitch: Boolean?): Row = when {
-        storedOn != null -> Row(storedOn, sanitize(storedFps ?: FIRST_ON, kind.choices, FIRST_ON))
+        storedOn != null -> Row(storedOn, sanitize(storedFps ?: kind.default.fps, kind.choices, kind.default.fps))
         legacyFps != null ->
             if (legacyFps in kind.choices && legacyFps < LEGACY_NO_LIMIT) Row(true, legacyFps) else Row(false, FIRST_ON)
         legacySwitch != null -> Row(legacySwitch, FIRST_ON)
@@ -72,6 +76,7 @@ object FpsPolicy {
      * The limit for one app, or null for none. The limits are what [appLimit] gives.
      * [shown]: the app is in the open panel. [phoneOff]: the phone screen is off.
      * [awake]: the app has the moon. [thermalStatus]: PowerManager's current status (-1 = unknown).
+     * [playing]: the "While you play" limit when another game is shown in the panel, else null.
      */
     fun target(
         shown: Boolean,
@@ -80,7 +85,8 @@ object FpsPolicy {
         hot: Int?,
         phoneOff: Boolean,
         awake: Boolean,
-        thermalStatus: Int
+        thermalStatus: Int,
+        playing: Int? = null
     ): Int? {
         var limit: Int? = null
         fun lower(x: Int?) {
@@ -91,15 +97,20 @@ object FpsPolicy {
         } else {
             lower(hidden)
             if (phoneOff && awake) lower(screenOff)
+            lower(playing)
         }
         return limit
     }
 
     /** Which row set [target]'s answer, for the log. */
-    fun reason(shown: Boolean, phoneOff: Boolean, awake: Boolean, hidden: Int?, screenOff: Int?): String = when {
-        shown -> "the phone is hot"
-        phoneOff && awake && screenOff != null && (hidden == null || screenOff < hidden) -> "screen off"
-        else -> "hidden"
+    fun reason(shown: Boolean, phoneOff: Boolean, awake: Boolean, hidden: Int?, screenOff: Int?, playing: Int? = null): String {
+        if (shown) return "the phone is hot"
+        val off = if (phoneOff && awake) screenOff else null
+        return when {
+            off != null && (hidden == null || off < hidden) && (playing == null || off <= playing) -> "screen off"
+            playing != null && (hidden == null || playing < hidden) -> "another game is in the panel"
+            else -> "hidden"
+        }
     }
 
     /** True when the screen-off limit makes [target] lower for a moon app than the hidden one. */

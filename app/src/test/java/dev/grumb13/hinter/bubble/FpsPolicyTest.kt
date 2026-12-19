@@ -127,4 +127,26 @@ class FpsPolicyTest {
         assertEquals("off", FpsPolicy.describe(null))
         assertEquals("60 fps", FpsPolicy.describe(60))
     }
+
+    @Test
+    fun playing_row_lowers_hidden_games_while_another_game_is_in_the_panel() {
+        assertEquals(FpsPolicy.Row(true, 15), FpsPolicy.Kind.PLAYING.default)
+        assertEquals(15, FpsPolicy.target(false, 30, 30, null, false, false, 0, playing = 15))
+        assertEquals(30, FpsPolicy.target(false, 30, 30, null, false, false, 0, playing = null))
+        // The shown game itself never gets it.
+        assertNull(FpsPolicy.target(true, 30, 30, null, false, false, 0, playing = 15))
+        // Hidden games switched off: the row still limits while another game is shown.
+        assertEquals(30, FpsPolicy.target(false, null, null, null, false, false, 0, playing = 30))
+        assertEquals("another game is in the panel", FpsPolicy.reason(false, false, false, 30, 30, 15))
+        assertEquals("hidden", FpsPolicy.reason(false, false, false, 15, 30, 30))
+        assertEquals("screen off", FpsPolicy.reason(false, true, true, 30, 15, 15))
+    }
+
+    @Test
+    fun playing_row_first_on_keeps_its_own_default() {
+        assertEquals(FpsPolicy.Row(true, 15), FpsPolicy.row(FpsPolicy.Kind.PLAYING, true, null, null, null))
+        assertEquals(FpsPolicy.Row(false, 15), FpsPolicy.row(FpsPolicy.Kind.PLAYING, false, 45, null, null))
+        assertEquals(FpsPolicy.Row(true, 30), FpsPolicy.row(FpsPolicy.Kind.PLAYING, true, 30, null, null))
+        assertEquals(FpsPolicy.Row(true, 15), FpsPolicy.row(FpsPolicy.Kind.PLAYING, null, null, null, null))
+    }
 }

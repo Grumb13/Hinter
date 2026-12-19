@@ -56,7 +56,7 @@ class Prefs(val context: Context) {
             kind,
             storedOn = if (prefs.contains(k.on)) prefs.getBoolean(k.on, false) else null,
             storedFps = if (prefs.contains(k.fps)) prefs.getInt(k.fps, FpsPolicy.FIRST_ON) else null,
-            legacyFps = if (prefs.contains(k.legacy)) prefs.getInt(k.legacy, FpsPolicy.LEGACY_NO_LIMIT) else null,
+            legacyFps = k.legacy?.let { if (prefs.contains(it)) prefs.getInt(it, FpsPolicy.LEGACY_NO_LIMIT) else null },
             legacySwitch = k.legacySwitch?.let { if (prefs.contains(it)) prefs.getBoolean(it, false) else null }
         )
     }
@@ -323,12 +323,13 @@ class Prefs(val context: Context) {
         }
 
     companion object {
-        private class FpsKeys(val on: String, val fps: String, val legacy: String, val legacySwitch: String?, val perApp: String)
+        private class FpsKeys(val on: String, val fps: String, val legacy: String?, val legacySwitch: String?, val perApp: String)
 
         private val FPS_KEYS = mapOf(
             FpsPolicy.Kind.HIDDEN to FpsKeys("fpsHiddenOn", "fpsHidden", "hiddenFps", "hiddenFpsCap", "appFpsHidden"),
             FpsPolicy.Kind.SCREEN_OFF to FpsKeys("fpsScreenOffOn", "fpsScreenOff", "screenOffFps", null, "appFpsScreenOff"),
-            FpsPolicy.Kind.HOT to FpsKeys("fpsHotOn", "fpsHot", "hotFps", null, "appFpsHot")
+            FpsPolicy.Kind.HOT to FpsKeys("fpsHotOn", "fpsHot", "hotFps", null, "appFpsHot"),
+            FpsPolicy.Kind.PLAYING to FpsKeys("fpsPlayingOn", "fpsPlaying", null, null, "appFpsPlaying")
         )
 
         /** "pkg=30" per line, like [parsePanelSizes]; lines that do not parse are skipped. */

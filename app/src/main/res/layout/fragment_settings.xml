@@ -142,6 +142,72 @@
                                 android:paddingHorizontal="4dp"/>
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
+                    <!-- 1.7.0: hidden games while another game is shown in the panel. -->
+                    <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                        <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/main_perf_playing"
+                                    android:textColor="?android:attr/textColorPrimary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold"/>
+                                    <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/main_perf_playing_desc"
+                                    android:textColor="?android:attr/textColorSecondary"
+                                    android:textSize="13sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/perfPlaySwitch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:contentDescription="@string/main_perf_playing"/>
+                    </LinearLayout>
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/perfPlayGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:contentDescription="@string/main_perf_playing"
+                            app:singleSelection="true"
+                            app:selectionRequired="true">
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfPlay0"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+
+                        <com.google.android.material.button.MaterialButton
+                                android:id="@+id/perfPlay1"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="4dp"/>
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
                     <!-- 1.6.7: a switch per row; its choices fold out while it is on. -->
                     <LinearLayout
                             android:layout_width="match_parent"

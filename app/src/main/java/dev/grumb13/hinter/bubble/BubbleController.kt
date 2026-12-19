@@ -779,6 +779,7 @@ class BubbleController(
         expanded.setRestartVisible(displayMonitor.isStalled(key))
         if (checkAlive) verifyAlive(s)
         checkBottomBar(key)
+        refreshPlayingLimits()
     }
 
     private fun openPicker() {
@@ -852,6 +853,8 @@ class BubbleController(
             s.keepAlive = ka
             log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})" + (miss?.let { " NOT done: $it" } ?: ""))
             if (hidden) scheduleFpsCap(key) else cancelPendingFpsCap(key)
+            // 1.7.0: after the caller has cleared shownKey (collapse, picker, switch).
+            main.post { refreshPlayingLimits() }
         } catch (e: Exception) {
             ka?.stop()
             s.keepAlive = null
@@ -927,10 +930,13 @@ class BubbleController(
         val off = prefs.fpsLimit(FpsPolicy.Kind.SCREEN_OFF, pkg)
         val phoneOff = displayMonitor.phoneOff
         val awake = prefs.isAwake(pkg)
+        // 1.7.0: "While you play" - another game is shown in the panel.
+        val game = if (shown) null else gameInPanel()
+        val playing = if (game != null && game != pkg) prefs.fpsLimit(FpsPolicy.Kind.PLAYING, pkg) else null
         val fps = if (!fpsLimitSupported) null
-        else FpsPolicy.target(shown, hidden, off, prefs.fpsLimit(FpsPolicy.Kind.HOT, pkg), phoneOff, awake, displayMonitor.thermalStatus)
+        else FpsPolicy.target(shown, hidden, off, prefs.fpsLimit(FpsPolicy.Kind.HOT, pkg), phoneOff, awake, displayMonitor.thermalStatus, playing)
         if (fps != null) {
-            val why = FpsPolicy.reason(shown, phoneOff, awake, hidden, off)
+            val why = FpsPolicy.reason(shown, phoneOff, awake, hidden, off, playing)
             runShell {
                 fpsLimiter.cap(pkg, fps, why)
                 // 1.6.6: from here on the hidden app's measured fps is the limited one.
@@ -946,9 +952,32 @@ class BubbleController(
         }
     }
 
+    /** 1.7.0: the game shown in the panel now, or null ("While you play" applies to the others). */
+    private fun gameInPanel(): String? =
+        shownKey?.takeIf { expanded.isShowing && !pickerOpen && isGameApp(it) == true }
+
+    /** 1.7.0: the game [refreshPlayingLimits] last applied "While you play" for (null = none). */
+    private var playingFor: String? = null
+
+    /**
+     * 1.7.0: a game came into the panel or left it - the other hidden apps get the
+     * limit that applies now. Apps still waiting for their hidden limit are left to
+     * that wait, which reads the same state when it runs. Main thread.
+     */
+    private fun refreshPlayingLimits() {
+        if (isShutDown || !running || !fpsLimitSupported) return
+        val game = gameInPanel()
+        if (game == playingFor) return
+        playingFor = game
+        registry.ordered().forEach { s ->
+            if (s.pkg != shownKey && !pendingFpsCaps.containsKey(s.pkg)) applyFpsLimit(s.pkg, shown = false)
+        }
+    }
+
     /** 1.6.5: every app in the bubble gets the limit that applies now (settings, screen or heat changed). */
     private fun reapplyFpsLimits() {
         if (isShutDown || !running) return
+        playingFor = gameInPanel()
         cancelAllPendingFpsCaps()
         val shown = if (expanded.isShowing && !pickerOpen) shownKey else null
         registry.ordered().forEach { s -> applyFpsLimit(s.pkg, shown = s.pkg == shown) }
@@ -1018,7 +1047,7 @@ class BubbleController(
     private fun fpsSettingsText(): String {
         fun v(kind: FpsPolicy.Kind) = FpsPolicy.describe(prefs.fpsRow(kind).limit)
         val own = registry.ordered().count { prefs.hasOwnChoices(it.pkg) }
-        return "hidden games ${v(FpsPolicy.Kind.HIDDEN)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}" +
+        return "hidden games ${v(FpsPolicy.Kind.HIDDEN)}, while you play ${v(FpsPolicy.Kind.PLAYING)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}" +
             ", resolution in the bubble ${prefs.bubbleScalePercent} %" +
             if (own > 0) "; $own app(s) in the bubble with own choices" else ""
     }
@@ -1035,7 +1064,7 @@ class BubbleController(
     fun onAppFpsChanged(pkg: String) {
         if (isShutDown || registry.get(pkg) == null) return
         fun v(kind: FpsPolicy.Kind) = prefs.appFps(kind, pkg)?.let { if (it == FpsPolicy.APP_OFF) "off" else "$it fps" } ?: "settings"
-        log("own choices for $pkg: hidden ${v(FpsPolicy.Kind.HIDDEN)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}")
+        log("own choices for $pkg: hidden ${v(FpsPolicy.Kind.HIDDEN)}, while you play ${v(FpsPolicy.Kind.PLAYING)}, screen off ${v(FpsPolicy.Kind.SCREEN_OFF)}, when hot ${v(FpsPolicy.Kind.HOT)}")
         cancelPendingFpsCap(pkg)
         applyFpsLimit(pkg, shown = pkg == shownKey && expanded.isShowing && !pickerOpen)
     }

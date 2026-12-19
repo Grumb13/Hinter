@@ -86,6 +86,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         state.panelSize?.let { size -> addView(sizeRow(state.pkg, size)) }
         listOf(
             FpsPolicy.Kind.HIDDEN to R.string.app_menu_hidden,
+            FpsPolicy.Kind.PLAYING to R.string.app_menu_playing,
             FpsPolicy.Kind.SCREEN_OFF to R.string.app_menu_screen_off,
             FpsPolicy.Kind.HOT to R.string.app_menu_hot
         ).forEach { (kind, title) ->

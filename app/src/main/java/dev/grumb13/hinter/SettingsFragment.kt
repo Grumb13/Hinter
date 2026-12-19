@@ -27,6 +27,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private val perfRows = listOf(
         PerfRow(FpsPolicy.Kind.HIDDEN, R.id.perfHiddenSwitch, R.id.perfHiddenGroup,
             intArrayOf(R.id.perfHidden0, R.id.perfHidden1, R.id.perfHidden2, R.id.perfHidden3)),
+        PerfRow(FpsPolicy.Kind.PLAYING, R.id.perfPlaySwitch, R.id.perfPlayGroup,
+            intArrayOf(R.id.perfPlay0, R.id.perfPlay1)),
         PerfRow(FpsPolicy.Kind.SCREEN_OFF, R.id.perfOffSwitch, R.id.perfOffGroup,
             intArrayOf(R.id.perfOff0, R.id.perfOff1, R.id.perfOff2, R.id.perfOff3)),
         PerfRow(FpsPolicy.Kind.HOT, R.id.perfHotSwitch, R.id.perfHotGroup,
@@ -160,7 +162,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         group.check(row.buttonIds[choices.indexOf(stored.fps).coerceAtLeast(0)])
         group.visibility = if (shownOn) View.VISIBLE else View.GONE
         switch.setOnCheckedChangeListener { _, checked ->
-            // The value stays: switched on again, the row has its last choice (first time: 30).
+            // The value stays: switched on again, the row has its last choice (first time: its default).
             save(row.kind, prefs.fpsRow(row.kind).copy(on = checked))
             (root.findViewById<View>(R.id.perfCard) as? ViewGroup)?.let {
                 TransitionManager.beginDelayedTransition(it, AutoTransition().setDuration(180))
