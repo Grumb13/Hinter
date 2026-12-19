@@ -135,7 +135,10 @@ class BubbleController(
     private val registry = SessionRegistry<BubbleSession> { it.pkg }
 
     // Lab 8: the sidebar's handle in the screen edge replaces the collapsed bubble.
-    private val handle = SidebarHandleWindow(ctx, wm, this).also {
+    // 1.7.0: a var - made again when the screen's density changes ([rebuildWindows]).
+    private var handle = newHandle()
+
+    private fun newHandle() = SidebarHandleWindow(ctx, wm, this).also {
         it.centreFraction = prefs.sidebarCentre
         it.centreLandscape = prefs.sidebarCentreLand
         it.onRight = prefs.sidebarOnRight
@@ -202,7 +205,11 @@ class BubbleController(
     private var addGeneration = 0
     // T11: single tracked overlay confirmation dialog, dismissed on collapse/screen-off/teardown.
     private var activeDialog: AlertDialog? = null
-    private val expanded = ExpandedWindow(ctx, wm, this).also { w ->
+    // 1.7.0: a var - made again when the screen's density changes ([rebuildWindows]).
+    // Every collaborator reaches it through a lambda, so they follow the new one.
+    private var expanded = newExpanded()
+
+    private fun newExpanded() = ExpandedWindow(ctx, wm, this).also { w ->
         w.applyLook(look, palette)
         w.trace = { log(it) }
         w.drewNothing = { key ->
@@ -413,6 +420,8 @@ class BubbleController(
 
     /** Shows the collapsed bubble. Idempotent: runs on every root-service connect. */
     fun start() {
+        lastScreen = screenKey()
+        lastMeasure = measureKey()
         if (isShutDown) {
             // A controller of a stopped service must never come back: its bubble
             // would be a stale second bubble (where it was last dropped).
@@ -637,10 +646,75 @@ class BubbleController(
         }
     }
 
+    /** 1.7.0: the phone screen's size (short x long side) and density at the last look. */
+    private var lastScreen: String? = null
+    /** 1.7.0: the density and text size the windows were measured in (see [rebuildWindows]). */
+    private var lastMeasure: String? = null
+    private var rebuildTries = 0
+
+    private fun measureKey(): String =
+        "${ctx.resources.displayMetrics.densityDpi} dpi, text ${ctx.resources.configuration.fontScale}x"
+
+    private fun screenKey(): String {
+        val s = OverlayWindows.screenSize(wm)
+        return "${minOf(s.x, s.y)}x${maxOf(s.x, s.y)} @${ctx.resources.displayMetrics.densityDpi} dpi"
+    }
+
     fun onConfigurationChanged() {
+        // 1.7.0: folding, or a new resolution / display size (Samsung's screen
+        // resolution, Android's display size). The windows below lay out again for the
+        // new screen; the apps already in the bubble keep their display until they
+        // leave it, new ones get the new size (specFor reads the screen at each add).
+        val now = screenKey()
+        val before = lastScreen
+        lastScreen = now
+        if (before != null && before != now && !isShutDown) {
+            log("main screen changed: $before -> $now; ${registry.size} app(s) in the bubble keep their display, new ones get the new size")
+        }
         applyLook(say = false)
+        val measure = measureKey()
+        val measuredIn = lastMeasure
+        lastMeasure = measure
+        if (measuredIn != null && measuredIn != measure && !isShutDown) {
+            rebuildTries = 0
+            rebuildWindows("$measuredIn -> $measure")
+            return
+        }
         handle.reclamp()
         if (expanded.isShowing) expanded.relayout()
+    }
+
+    /**
+     * 1.7.0: the windows keep the pixel sizes they were made with. After a new
+     * density (Android's display size, Samsung's screen resolution) or text size
+     * the bar ran past the screen edge and the sidebar's icons went oval until
+     * Hinter was restarted (emulator: 1440x3120 @560 -> 1080x2340 @450). Make the
+     * sidebar and the panel again, as a restart would. The apps keep running in
+     * their displays; an open panel is closed first, so its app is parked.
+     */
+    private fun rebuildWindows(why: String) {
+        if (isShutDown) return
+        if (expanded.isShowing || fullScreenHandoff.isBusy || pendingAddPkg != null) {
+            if (expanded.isShowing && !expanded.isHiding && !fullScreenHandoff.isBusy) collapse()
+            if (++rebuildTries <= REBUILD_TRIES) {
+                main.postDelayed({ rebuildWindows(why) }, REBUILD_RETRY_MS)
+            } else {
+                log("sidebar and panel not made again for the new screen ($why): the panel stayed busy")
+            }
+            return
+        }
+        handle.hide()
+        expanded.hideNow()
+        handle = newHandle()
+        expanded = newExpanded()
+        // The panel is closed here, so the sidebar belongs on screen whenever the bubble runs
+        // (a collapse that ends later shows the new handle too; show() is idempotent).
+        if (running && !handle.show()) {
+            fail("The sidebar could not be shown: ${handle.lastError}")
+            return
+        }
+        refreshRings()
+        log("sidebar and panel made again for the new screen ($why)")
     }
 
     // ---- expand / collapse --------------------------------------------------
@@ -2524,6 +2598,9 @@ class BubbleController(
         const val BUBBLE_HANDOFF_MS = 120L
         /** Lab 8: how often the rings are read while the bar is open, and while it is closed (stripes). */
         const val RING_TICK_MS = 2000L
+        /** 1.7.0 [rebuildWindows]: how often, and how far apart, it waits for an open panel to close. */
+        const val REBUILD_TRIES = 10
+        const val REBUILD_RETRY_MS = 300L
         const val RING_IDLE_TICK_MS = 10_000L
         /** Settle delay after park() before the hidden fps limit (v1.5.7: 450 ms; 1.6.6: 200 ms, short hides ran uncapped). */
         const val HIDDEN_FPS_CAP_DELAY_MS = 200L
