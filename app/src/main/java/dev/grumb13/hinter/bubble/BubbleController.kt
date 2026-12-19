@@ -185,8 +185,8 @@ class BubbleController(
     // drained in shutdown() so ImageReader/Surface can never leak.
     private val stopping = HashSet<BubbleSession>()
 
-    // Debounces `cmd game set --fps N` after parking so EGL surface swaps settle
-    // and rapid bubble switches never ping-pong Android's Game Mode.
+    // Debounces `cmd game set --fps N` (and, 1.7.0, the hidden mute) after parking so
+    // EGL surface swaps settle and rapid bubble switches never ping-pong Game Mode or sound.
     private val pendingFpsCaps = HashMap<String, Runnable>()
 
     // 1.6.5: "pkg#display" whose "windows on display" line was logged in this bubble run,
@@ -971,8 +971,8 @@ class BubbleController(
             val miss = repointSurface(c, key, ka?.surface ?: DummyKeepAlive.shared)
             s.keepAlive = ka
             log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})" + (miss?.let { " NOT done: $it" } ?: ""))
+            // The hidden fps limit and the hidden mute, both a moment later.
             if (hidden) scheduleFpsCap(key) else cancelPendingFpsCap(key)
-            if (hidden) applySound(key, shown = false)
         } catch (e: Exception) {
             ka?.stop()
             s.keepAlive = null
@@ -1022,12 +1022,16 @@ class BubbleController(
         cancelPendingFpsCap(key)
         // 1.7.0: an app whose last reset failed still gets the (cheap) undo, so it is tried again.
         val fps = anyFpsLimitSetting() || fpsLimiter.isCapped(key) || fpsLimiter.needsRestore(key)
-        if (!fps) return
+        // 1.7.0: Mute hidden apps waits the same moment, so a quick switch back (or a panel
+        // picture that comes straight back, with the app still shown) never mutes it.
+        val mute = prefs.toggleFor(AppToggle.MUTE, key)
+        if (!fps && !mute) return
         val task = Runnable {
             pendingFpsCaps.remove(key)
             if (isShutDown) return@Runnable
             if (registry.get(key) == null || shownKey == key) return@Runnable
             if (fps) applyFpsLimit(key, shown = false)
+            if (mute) applySound(key, shown = false)
         }
         pendingFpsCaps[key] = task
         main.postDelayed(task, HIDDEN_FPS_CAP_DELAY_MS)
@@ -1264,6 +1268,9 @@ class BubbleController(
         }
         panelSurface = surface
         cancelPendingFpsCap(key)
+        // 1.7.0: the picture came back for the shown app: it must have its sound
+        // (a no-op, without any shell call, when Hinter did not mute it).
+        applySound(key, shown = true)
         if (c.virtualDisplayIds.containsKey(key)) {
             try {
                 val miss = repointSurface(c, key, surface)

@@ -6,6 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClientCleanupTrackerTest {
+
+    @Test
+    fun deathRestoresOnlySuccessfulMutesWithKnownPriorMode() {
+        val t = ClientCleanupTracker()
+        val cmd = "/system/bin/cmd appops"
+        for ((p, mode) in listOf(pkg to "foreground", "com.quiet" to "ignore", "com.failed" to "allow", "com.unknown" to "other")) {
+            t.run("$cmd get $p PLAY_AUDIO", "PLAY_AUDIO: $mode")
+            t.run("$cmd set $p PLAY_AUDIO ignore", if (p == "com.failed") "Permission denied" else "")
+        }
+        t.run("$cmd set com.unread PLAY_AUDIO ignore", "")
+        t.run("$cmd get $pkg PLAY_AUDIO", "PLAY_AUDIO: ignore")
+        t.run("$cmd set $pkg PLAY_AUDIO foreground", "Error: failed")
+        assertEquals(listOf("$cmd set $pkg PLAY_AUDIO foreground"), t.cleanupCommands())
+        t.run("$cmd set $pkg PLAY_AUDIO foreground", "")
+        assertTrue(t.cleanupCommands().isEmpty())
+    }
     private val pkg = "com.example.game"
     private val held = "Display 7, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b held=true, refCount=1}"
 

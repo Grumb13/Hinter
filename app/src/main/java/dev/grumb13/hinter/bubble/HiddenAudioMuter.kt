@@ -77,6 +77,19 @@ class HiddenAudioMuter(
     fun unmute(pkg: String) = synchronized(opLock) {
         val current = state()
         val prev = current[pkg] ?: return
+        // A watchdog or the owner may already have changed the mode. Never
+        // replay a stale journal entry over a newer, non-muted choice.
+        val now = currentMode(shell("$CMD get $pkg $OP"))
+        if (now == null) {
+            log("sound for $pkg not checked; keeping the restore entry")
+            return
+        }
+        if (now != MUTED || prev !in KNOWN || prev == MUTED) {
+            current.remove(pkg)
+            save(HashMap(current))
+            log("sound for $pkg left unchanged ($now)")
+            return
+        }
         val mode = restoreModeFor(prev)
         val r = shell("$CMD set $pkg $OP $mode")
         if (isFailed(r)) {
@@ -98,7 +111,7 @@ class HiddenAudioMuter(
         private const val CMD = "/system/bin/cmd appops"
         private const val OP = "PLAY_AUDIO"
         private const val MUTED = "ignore"
-        private val MODE = Regex("PLAY_AUDIO: (\\w+)")
+        private val MODE = Regex("""\bPLAY_AUDIO\s*:\s*(\w+)(?=;|\s|$)""", RegexOption.IGNORE_CASE)
 
         /**
          * The mode from `cmd appops get <pkg> PLAY_AUDIO` ("PLAY_AUDIO: allow"), or null.
@@ -106,7 +119,10 @@ class HiddenAudioMuter(
          * allow", emulator 19/12): that is `default`.
          */
         fun currentMode(output: String?): String? = output?.let {
-            MODE.find(it)?.groupValues?.get(1) ?: if (it.contains("No operations")) "default" else null
+            if (isFailed(it)) return null
+            val modes = MODE.findAll(it).map { m -> m.groupValues[1].lowercase() }.distinct().toList()
+            if (modes.isEmpty() && it.trimStart().startsWith("No operations", true)) "default"
+            else modes.singleOrNull()?.takeIf { mode -> mode in KNOWN }
         }
 
         /** `default` and anything unknown come back as `allow` (see the class comment). */
@@ -120,6 +136,7 @@ class HiddenAudioMuter(
             if (output == null) return true
             val t = output.trim()
             return t.startsWith("Error", ignoreCase = true) || t.contains("Exception", ignoreCase = true) ||
+                t.contains("permission", true) || t.contains("failed", true) ||
                 t.contains("Unknown", ignoreCase = true)
         }
 

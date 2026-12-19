@@ -93,6 +93,23 @@ class HiddenAudioMuterTest {
     }
 
     @Test
+    fun refusesUnknownOrAmbiguousModesAndRespectsNewExternalChoice() {
+        val sh = FakeShell().apply { modes["com.game"] = "vendor" }
+        val store = HashMap<String, String>()
+        val m = muter(sh, store)
+        m.mute("com.game")
+        assertEquals("vendor", sh.modes["com.game"])
+        assertEquals(null, HiddenAudioMuter.currentMode("Uid mode: PLAY_AUDIO: allow\nPLAY_AUDIO: ignore"))
+        assertEquals("ignore", HiddenAudioMuter.currentMode("  PLAY_AUDIO :  IGNORE; time=+1s"))
+        sh.modes["com.game"] = "allow"
+        m.mute("com.game")
+        sh.modes["com.game"] = "deny"
+        muter(sh, store).unmuteAll()
+        assertEquals("deny", sh.modes["com.game"])
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
     fun parsing() {
         assertEquals("allow", HiddenAudioMuter.currentMode("PLAY_AUDIO: allow"))
         assertEquals("ignore", HiddenAudioMuter.currentMode("PLAY_AUDIO: ignore; time=+1s"))

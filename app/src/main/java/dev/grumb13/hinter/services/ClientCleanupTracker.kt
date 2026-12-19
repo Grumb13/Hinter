@@ -1,6 +1,7 @@
 package dev.grumb13.hinter.services
 
 import dev.grumb13.hinter.bubble.AwakeLocks
+import dev.grumb13.hinter.bubble.HiddenAudioMuter
 import dev.grumb13.hinter.bubble.HiddenFpsLimiter
 
 /**
@@ -21,13 +22,34 @@ internal class ClientCleanupTracker {
     private val wakeLocks = LinkedHashSet<Int>()
     private val lastMode = HashMap<String, String>()
     private val capped = LinkedHashMap<String, String>()
+    private val lastAudio = HashMap<String, String>()
+    private val muted = LinkedHashMap<String, String>()
 
     /** Records [argv] (already allowed by CommandPolicy) after it ran with [output]. */
     fun noteCommand(argv: List<String>, output: String?) {
-        if (output == null || output.startsWith("Error")) return
         if (argv.getOrNull(0) != "/system/bin/cmd") return
         synchronized(lock) {
             when {
+                argv.getOrNull(1) == "appops" && argv.getOrNull(4) == "PLAY_AUDIO" -> {
+                    val pkg = argv[3]
+                    when (argv[2]) {
+                        "get" -> {
+                            lastAudio.remove(pkg)
+                            val mode = HiddenAudioMuter.currentMode(output) ?: return
+                            if (mode != "ignore") {
+                                muted.remove(pkg)
+                                lastAudio[pkg] = mode
+                            }
+                        }
+                        "set" -> {
+                            val before = lastAudio.remove(pkg)
+                            if (HiddenAudioMuter.isFailed(output)) return
+                            if (argv[5] != "ignore") muted.remove(pkg)
+                            else if (before != null) muted.putIfAbsent(pkg, HiddenAudioMuter.restoreModeFor(before))
+                        }
+                    }
+                }
+                output == null || output.startsWith("Error", true) -> return
                 argv.getOrNull(1) == "power" && argv.getOrNull(2) == "set-wakelock" -> {
                     val id = argv.getOrNull(5)?.toIntOrNull() ?: return
                     when (argv.getOrNull(3)) {
@@ -52,6 +74,7 @@ internal class ClientCleanupTracker {
     /** The commands that undo what is still in force, in order: wake locks, then fps caps. */
     fun cleanupCommands(): List<String> = synchronized(lock) {
         wakeLocks.map { AwakeLocks.release(it) } +
+            muted.map { (pkg, mode) -> "/system/bin/cmd appops set $pkg PLAY_AUDIO $mode" } +
             capped.flatMap { (pkg, mode) -> listOf("$GAME mode $mode $pkg", "$GAME reset $pkg") }
     }
 
@@ -60,6 +83,8 @@ internal class ClientCleanupTracker {
         wakeLocks.clear()
         lastMode.clear()
         capped.clear()
+        lastAudio.clear()
+        muted.clear()
     }
 
     private companion object {
