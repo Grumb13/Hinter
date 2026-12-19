@@ -56,7 +56,7 @@ internal class AwakeManager(
      * (Samsung One UI, the emulator). A wake lock there would keep the phone screen on,
      * so anti-sleep cannot work: the moon is grey and a tap explains why instead of
      * moving the app to a new display that would only switch back.
-     * 1.7: set only when the moon's OWN display lands in group 0, i.e. when even the
+     * Later in 1.6.9: set only when the moon's OWN display lands in group 0, i.e. when even the
      * VirtualDevice display (VirtualDeviceDisplays, own group) could not be made.
      */
     @Volatile var sharesPhoneGroup = false
