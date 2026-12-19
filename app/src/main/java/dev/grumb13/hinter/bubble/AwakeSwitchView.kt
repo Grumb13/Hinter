@@ -41,7 +41,8 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        textSize = ctx.dpF(10f)
+        // 1.7.0 (U9): follows the user's font scale like the other overlay labels (capped at 1.3).
+        textSize = ctx.dpF(10f) * cappedFontScale(ctx.resources.configuration.fontScale)
     }
     private val rect = RectF()
     private val rippleMask = GradientDrawable().apply {

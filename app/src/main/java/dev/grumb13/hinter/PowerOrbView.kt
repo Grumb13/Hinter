@@ -11,11 +11,13 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Switch
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.withScale
+import dev.grumb13.hinter.bubble.cappedFontScale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -162,7 +164,11 @@ class PowerOrbView @JvmOverloads constructor(
             canvas.drawArc(arc, -50f, 280f, false, glyphPaint)
             canvas.drawLine(cx, gy - g * 1.25f, cx, gy - g * 0.15f, glyphPaint)
             textPaint.color = ink
-            textPaint.textSize = r * 0.15f
+            // 1.7.0 (U9): 14 sp at font scale 1.0 (radius * 0.15 gave 13.8 dp), following the
+            // user's font scale up to 1.3x like the rest of the overlay instead of staying fixed.
+            textPaint.textSize = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 14f * cappedFontScale(resources.configuration.fontScale), resources.displayMetrics
+            )
             canvas.drawText(context.getString(if (isOn) R.string.main_orb_on else R.string.main_orb_off), cx, gy + g + r * 0.30f, textPaint)
             // One dot per app on the ring, in the sidebar's colours.
             if (on) {

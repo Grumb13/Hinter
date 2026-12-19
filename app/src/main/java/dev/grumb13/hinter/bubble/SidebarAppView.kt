@@ -57,7 +57,7 @@ class SidebarAppView(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val label = TextView(ctx).apply {
-        textSize = 8.5f
+        textSize = 10f
         paint.isFakeBoldText = true
         gravity = Gravity.CENTER
         maxLines = 1
@@ -132,7 +132,8 @@ class SidebarAppView(
             badge.layoutParams = this
         }
         label.setTextColor(p.text)
-        label.textSize = if (s.iconSize == IconSize.S) 8.5f else 9.5f
+        // 1.7.0 (U9): was 8.5/9.5 sp - too small to read on a phone.
+        label.textSize = if (s.iconSize == IconSize.S) 10f else 10.5f
         badge.setColorFilter(p.ink)
         badgeBg.setColor(p.accent)
         badgeBg.setStroke(context.dp(2), p.bar)
