@@ -55,6 +55,23 @@ class HiddenFpsLimiterTest {
         )
 
     @Test
+    fun failedResetAfterModeRestoreIsPendingButNotActive() {
+        val sh = FakeShell(resetResponse = "Failed").apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        val l = limiter(sh, store)
+        l.cap("com.game", 15)
+        l.uncap("com.game")
+        assertFalse(l.isCapped("com.game"))
+        assertNull(l.limitOf("com.game"))
+        assertEquals("battery", store["com.game"])
+        l.cap("com.game", 15)
+        assertEquals(2, sh.commands.count { "set --fps 15" in it })
+        sh.resetResponse = null
+        l.uncapAll()
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
     fun cap_game_savesModeFirst_thenSets30() {
         val sh = FakeShell().apply { modes["com.game"] = "standard" }
         val store = HashMap<String, String>()

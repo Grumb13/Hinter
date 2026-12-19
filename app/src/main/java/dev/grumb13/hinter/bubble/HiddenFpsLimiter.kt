@@ -50,7 +50,9 @@ class HiddenFpsLimiter(
         save(HashMap(map))
     }
 
-    fun isCapped(pkg: String): Boolean = state().containsKey(pkg)
+    fun isCapped(pkg: String): Boolean = fpsNow.containsKey(pkg)
+
+    fun needsRestore(pkg: String): Boolean = state().containsKey(pkg)
 
     // 1.6.5: the limit set per capped package in this run. Unknown after a restart
     // (the cap came from an earlier run), so the next [cap] sets it again.
@@ -159,6 +161,9 @@ class HiddenFpsLimiter(
             log("fps limit for $pkg not removed: ${if (r1 == null) "no connection to Shizuku" else oneLine(r1)}")
             return
         }
+        // Mode restoration removes the active intervention. A failed reset
+        // leaves cleanup work, not an active cap or a reason to re-verify it.
+        fpsNow.remove(pkg)
         val r2 = shell("$CMD reset $pkg")
         if (isSetFailed(r2)) {
             // Reset failed or Shizuku dropped mid-command: keep entry for retry.
@@ -166,7 +171,6 @@ class HiddenFpsLimiter(
             return
         }
         current.remove(pkg)
-        fpsNow.remove(pkg)
         persistState(current)
         log("fps limit removed for $pkg (game mode $mode): ${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}")
     }
@@ -181,11 +185,11 @@ class HiddenFpsLimiter(
         private const val CMD = "/system/bin/cmd game"
         private const val CUSTOM = "custom"
         private val RESTORABLE = setOf("standard", "performance", "battery")
-        private val CURRENT_MODE = Regex("current mode: (\\w+)")
+        private val CURRENT_MODE = Regex("current mode:\\s*(\\w+)", RegexOption.IGNORE_CASE)
 
         /** The current game mode from `cmd game list-modes <pkg>`, or null. */
         fun currentMode(listModes: String?): String? =
-            listModes?.let { CURRENT_MODE.find(it)?.groupValues?.get(1) }
+            listModes?.takeUnless(::isSetFailed)?.let { CURRENT_MODE.find(it)?.groupValues?.get(1)?.lowercase() }
 
         /** `cmd game mode` refused a mode the game does not offer (now). */
         fun isNotSupported(output: String?): Boolean = output?.contains("not supported", ignoreCase = true) == true
@@ -226,6 +230,7 @@ class HiddenFpsLimiter(
             if (output == null) return true
             val trimmed = output.trim()
             return trimmed.startsWith("Error", ignoreCase = true) ||
+                isNotSupported(trimmed) || trimmed.contains("permission denied", true) ||
                 trimmed.contains("Exception", ignoreCase = true) ||
                 trimmed.contains("Unknown command", ignoreCase = true) ||
                 trimmed.contains("not of game type", ignoreCase = true) ||

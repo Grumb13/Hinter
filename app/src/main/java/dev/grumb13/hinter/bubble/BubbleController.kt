@@ -615,7 +615,7 @@ class BubbleController(
         // 1.6.5: the screen is on again - the "Screen off" limit gives way to "Hidden games".
         // 1.6.7: also with a limit set but none recorded yet - after a quick screen off/on a
         // screen-off cap could still wait on shellIo, and nothing would replace it.
-        if (anyFpsLimitSetting() || registry.ordered().any { fpsLimiter.isCapped(it.pkg) }) reapplyFpsLimits()
+        if (anyFpsLimitSetting() || registry.ordered().any { fpsLimiter.isCapped(it.pkg) || fpsLimiter.needsRestore(it.pkg) }) reapplyFpsLimits()
     }
 
     /**
@@ -1020,12 +1020,14 @@ class BubbleController(
 
     private fun scheduleFpsCap(key: String) {
         cancelPendingFpsCap(key)
-        if (!anyFpsLimitSetting() && !fpsLimiter.isCapped(key)) return
+        // 1.7.0: an app whose last reset failed still gets the (cheap) undo, so it is tried again.
+        val fps = anyFpsLimitSetting() || fpsLimiter.isCapped(key) || fpsLimiter.needsRestore(key)
+        if (!fps) return
         val task = Runnable {
             pendingFpsCaps.remove(key)
             if (isShutDown) return@Runnable
             if (registry.get(key) == null || shownKey == key) return@Runnable
-            applyFpsLimit(key, shown = false)
+            if (fps) applyFpsLimit(key, shown = false)
         }
         pendingFpsCaps[key] = task
         main.postDelayed(task, HIDDEN_FPS_CAP_DELAY_MS)
