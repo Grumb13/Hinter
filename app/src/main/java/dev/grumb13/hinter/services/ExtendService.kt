@@ -141,6 +141,11 @@ class ExtendService : Service(), BubbleController.Host {
     private var bindTries = 0
     private val bindWatch = Runnable { onBindSilent() }
 
+    // 1.7.0: after the helper process went away, or after the tries above, bind
+    // again by itself a few times (main thread only; reset on every connect).
+    private val rebind = RebindBudget()
+    private val rebindNow = Runnable { rebindIfNeeded() }
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         main.post {
             if (!destroyed && svc == null && prefs.bubbleEnabled) {
@@ -155,6 +160,7 @@ class ExtendService : Service(), BubbleController.Host {
             binding = false
             main.removeCallbacks(bindWatch)
             bindTries = 0
+            main.post { rebind.reset(); main.removeCallbacks(rebindNow) }
             if (destroyed) {
                 logging.i("Ignored a RootService connect for a stopped service instance.", "ExtendService")
                 return
@@ -217,7 +223,29 @@ class ExtendService : Service(), BubbleController.Host {
             if (controllerLazy.isInitialized()) {
                 controller.onEngineLost()
             }
+            scheduleRebind("the helper process stopped")
         }
+    }
+
+    /** Main thread. Queues one automatic bind while the budget lasts; false when spent. */
+    private fun scheduleRebind(why: String): Boolean {
+        if (destroyed || !prefs.bubbleEnabled) return true
+        val wait = rebind.next() ?: return false
+        logging.i("RootService: $why - binding again in ${wait / 1000} s", "ExtendService")
+        main.removeCallbacks(rebindNow)
+        main.postDelayed(rebindNow, wait)
+        return true
+    }
+
+    private fun rebindIfNeeded() {
+        if (destroyed || svc != null || binding || !prefs.bubbleEnabled) return
+        val shizukuUp = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+        if (!shizukuUp) {
+            // binderReceivedListener binds as soon as Shizuku is back.
+            logging.i("RootService: Shizuku is not running - waiting for it", "ExtendService")
+            return
+        }
+        bindPrivilegedService()
     }
 
     /**
@@ -390,14 +418,17 @@ class ExtendService : Service(), BubbleController.Host {
         val waited = BIND_ANSWER_MS / 1000
         try {
             Shizuku.unbindUserService(svcArgs, svcConnection, false)
-            Shizuku.unbindUserService(svcArgs, svcConnection, true)
+            // The first silence may be a slow daemon: keep it. After that, ask
+            // Shizuku to end the process so the next bind starts a fresh one.
+            if (bindTries > 1) Shizuku.unbindUserService(svcArgs, svcConnection, true)
         } catch (e: Exception) {
             logging.i("Dropping the unanswered RootService request failed: ${e.javaClass.simpleName}: ${e.message}", "ExtendService")
         }
         binding = false
         if (bindTries > BIND_RETRIES) {
-            logging.i("RootService did not answer in $bindTries tries of $waited s - giving up", "ExtendService")
             bindTries = 0
+            if (scheduleRebind("no answer in ${BIND_RETRIES + 1} tries of $waited s")) return
+            logging.i("RootService did not answer - giving up until Show bubble is switched on again", "ExtendService")
             Toast.makeText(applicationContext, getString(R.string.service_root_no_answer), Toast.LENGTH_LONG).show()
             return
         }
