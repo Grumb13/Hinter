@@ -144,12 +144,14 @@
     <string name="app_menu_mute">Mute</string>
     <string name="app_menu_on">On</string>
     <string name="app_menu_unavailable">Not on this phone</string>
-    <string name="app_menu_global">Global</string>
+    <string name="app_menu_global">Global %1$s</string>
     <string name="app_menu_off">Off</string>
-    <string name="app_menu_follows">Settings: %1$s</string>
     <string name="app_menu_own">Own choice</string>
     <string name="app_menu_resolution">Resolution</string>
     <string name="app_menu_resolution_when">Takes effect the next time the app is added. Games only.</string>
+    <string name="app_menu_group_panel">Panel</string>
+    <string name="app_menu_group_frame_rate">Frame rate</string>
+    <string name="app_menu_group_sound">Sound</string>
     <string name="dock_label_close">Close</string>
     <string name="bubble_screenshot">Screenshot</string>
     <string name="bubble_screenshot_not_ready">Nothing to capture yet.</string>
