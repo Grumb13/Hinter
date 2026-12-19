@@ -55,6 +55,12 @@ object AppMenuModel {
         listOf(AppMenuOption(null, own == null)) +
             kind.choices.map { AppMenuOption(it, own == it) } +
             AppMenuOption(FpsPolicy.APP_OFF, own == FpsPolicy.APP_OFF)
+
+    /**
+     * 1.7.0 (U6): rows with Global plus four or more values put Global on its own line.
+     * At 48 dp per pill six choices do not fit in one row, and "Global (…)" is wider than a value.
+     */
+    fun splitsGlobal(optionCount: Int): Boolean = optionCount > 4
 }
 
 /**
@@ -214,7 +220,9 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         if (state.hasOwn) {
             addView(text(ctx.getString(R.string.app_menu_reset), 12f, palette.live, bold = true).apply {
-                setPadding(ctx.dp(10), ctx.dp(8), ctx.dp(4), ctx.dp(8))
+                gravity = Gravity.CENTER
+                minimumWidth = ctx.dp(48)
+                setPadding(ctx.dp(10), 0, ctx.dp(4), 0)
                 isClickable = true
                 isFocusable = true
                 contentDescription = ctx.getString(R.string.app_menu_reset_desc, state.label)
@@ -222,7 +230,8 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                     LookAndroid.tick(this, look)
                     listener.onReset(state.pkg)
                 }
-            })
+                // 1.7.0 (U6): a 48 dp touch target (was ~31 dp tall).
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, ctx.dp(48)))
         }
     }
 
@@ -269,35 +278,48 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(5) })
     }
 
-    private fun pills(items: List<Pill>): View = LinearLayout(ctx).apply {
-        orientation = HORIZONTAL
-        items.forEachIndexed { i, p ->
-            val pillBg = GradientDrawable().apply {
-                cornerRadius = ctx.dpF(12f)
-                if (p.selected) {
-                    setColor(blend(palette.dock, palette.live, 0.22f))
-                    setStroke(ctx.dp(1), withAlpha(palette.live, 0x88))
-                } else {
-                    setColor(withAlpha(palette.text, 0x10))
+    /**
+     * 1.7.0 (U6): every pill is a 48 dp tall touch target. A row with Global plus four or
+     * more values does not fit at 48 dp (the "Global (...)" label is wider than a value),
+     * so those rows put "Global" (follow Settings) on its own line above the values.
+     */
+    private fun pills(items: List<Pill>): View {
+        fun row(list: List<Pill>): LinearLayout = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL
+            list.forEachIndexed { i, p ->
+                val pillBg = GradientDrawable().apply {
+                    cornerRadius = ctx.dpF(12f)
+                    if (p.selected) {
+                        setColor(blend(palette.dock, palette.live, 0.22f))
+                        setStroke(ctx.dp(1), withAlpha(palette.live, 0x88))
+                    } else {
+                        setColor(withAlpha(palette.text, 0x10))
+                    }
                 }
-            }
-            val v = text(p.label, 11.5f, if (p.selected) palette.live else palette.text, bold = true).apply {
-                gravity = Gravity.CENTER
-                background = pillBg
-                setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), ctx.dp(7))
-                isClickable = p.enabled
-                isFocusable = p.enabled
-                isEnabled = p.enabled
-                isSelected = p.selected
-                contentDescription = p.desc
-                if (p.enabled) setOnClickListener {
-                    LookAndroid.tick(this, look)
-                    if (!p.selected) p.onTap()
+                val v = text(p.label, 11.5f, if (p.selected) palette.live else palette.text, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    background = pillBg
+                    setPadding(ctx.dp(2), 0, ctx.dp(2), 0)
+                    isClickable = p.enabled
+                    isFocusable = p.enabled
+                    isEnabled = p.enabled
+                    isSelected = p.selected
+                    contentDescription = p.desc
+                    if (p.enabled) setOnClickListener {
+                        LookAndroid.tick(this, look)
+                        if (!p.selected) p.onTap()
+                    }
                 }
+                addView(v, LayoutParams(0, ctx.dp(48), if (p.wide) 1.9f else 1f).apply {
+                    if (i > 0) marginStart = ctx.dp(4)
+                })
             }
-            addView(v, LayoutParams(0, LayoutParams.WRAP_CONTENT, if (p.wide) 1.9f else 1f).apply {
-                if (i > 0) marginStart = ctx.dp(4)
-            })
+        }
+        if (!AppMenuModel.splitsGlobal(items.size)) return row(items)
+        return LinearLayout(ctx).apply {
+            orientation = VERTICAL
+            addView(row(listOf(items.first())))
+            addView(row(items.drop(1)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(4) })
         }
     }
 

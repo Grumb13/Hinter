@@ -20,6 +20,14 @@ class AppMenuModelTest {
     }
 
     @Test
+    fun rows_with_global_and_four_or_more_values_split_global_onto_its_own_line() {
+        assertTrue(AppMenuModel.splitsGlobal(AppMenuModel.options(FpsPolicy.Kind.HIDDEN, null).size))
+        assertTrue(AppMenuModel.splitsGlobal(AppMenuModel.options(FpsPolicy.Kind.HOT, null).size))
+        assertFalse(AppMenuModel.splitsGlobal(AppMenuModel.options(FpsPolicy.Kind.PLAYING, null).size))
+        assertFalse(AppMenuModel.splitsGlobal(3))
+    }
+
+    @Test
     fun exactly_the_own_choice_is_selected() {
         val o = AppMenuModel.options(FpsPolicy.Kind.SCREEN_OFF, 15)
         assertEquals(listOf(15), o.filter { it.selected }.map { it.value })

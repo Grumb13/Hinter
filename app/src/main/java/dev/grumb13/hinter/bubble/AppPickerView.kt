@@ -111,15 +111,16 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         textSize = 15f
         isSingleLine = true
         imeOptions = EditorInfo.IME_ACTION_DONE
-        minimumHeight = ctx.dp(44)
-        setPadding(ctx.dp(16), ctx.dp(8), ctx.dp(42), ctx.dp(8))
+        minimumHeight = ctx.dp(48)
+        setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(50), ctx.dp(10))
     }
 
     private val clearSearchBtn = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_close)
         setColorFilter(palette.cardMuted)
         scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = ctx.dp(11)
+        // 1.7.0 (U6): 48 dp touch target; the padding keeps the glyph the same size (18 dp).
+        val pad = ctx.dp(15)
         setPadding(pad, pad, pad, pad)
         contentDescription = ctx.getString(R.string.picker_clear_search)
         isClickable = true
@@ -133,9 +134,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     private val searchBox = FrameLayout(ctx).apply {
         addView(search, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(clearSearchBtn, FrameLayout.LayoutParams(ctx.dp(40), ctx.dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = ctx.dp(2)
-        })
+        addView(clearSearchBtn, FrameLayout.LayoutParams(ctx.dp(48), ctx.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
     }
 
     private val menuBtnBg = GradientDrawable().apply {
@@ -148,7 +147,8 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         setImageResource(R.drawable.ic_picker_tune)
         setColorFilter(palette.cardText)
         scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = ctx.dp(11)
+        // 1.7.0 (U6): 48 dp touch target; the padding keeps the glyph the same size (22 dp).
+        val pad = ctx.dp(13)
         setPadding(pad, pad, pad, pad)
         background = menuBtnRipple
         isClickable = true
@@ -164,7 +164,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         addView(searchBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(menuBtn, LayoutParams(ctx.dp(44), ctx.dp(44)).apply { marginStart = ctx.dp(8) })
+        addView(menuBtn, LayoutParams(ctx.dp(48), ctx.dp(48)).apply { marginStart = ctx.dp(8) })
     }
 
     // ---- 1-tap "On screen now" quick-add row ---------------------------------
@@ -406,7 +406,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             }
             row.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             val groupBg = GradientDrawable().apply {
-                cornerRadius = c.dpF(10f)
+                cornerRadius = c.dpF(14f)
                 setColor(ColorUtils.blendARGB(palette.card, palette.cardText, 0.12f))
             }
             val group = LinearLayout(c).apply {
@@ -419,7 +419,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                 buttons.forEachIndexed { idx, tv ->
                     val active = idx == selectedIdx
                     tv.background = GradientDrawable().apply {
-                        cornerRadius = c.dpF(8f)
+                        cornerRadius = c.dpF(12f)
                         setColor(if (active) palette.accent else Color.TRANSPARENT)
                     }
                     tv.setTextColor(if (active) palette.ink else palette.cardMuted)
@@ -440,7 +440,8 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                     }
                 }
                 buttons += btn
-                group.addView(btn, LayoutParams(c.dp(32), c.dp(28)))
+                // 1.7.0 (U6): 48 x 48 dp touch target (was 32 x 28).
+                group.addView(btn, LayoutParams(c.dp(48), c.dp(48)))
             }
             styleButtons(initialIndex)
             row.addView(group, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(10) })
@@ -525,10 +526,12 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             styleToggle()
             updateCurrentCardVisibility()
         }
-        panel.addView(toggleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // 1.7.0 (U6): the whole row was ~28 dp tall - now a 48 dp touch target (the pill looks the same).
+        panel.addView(toggleRow, LayoutParams(LayoutParams.MATCH_PARENT, c.dp(48)))
 
         val availW = if (width > 0) width - c.dp(16) else c.dp(240)
-        val popupW = availW.coerceIn(c.dp(180), c.dp(240))
+        // 1.7.0 (U6): room for the 48 dp segment buttons without wrapping the row labels.
+        val popupW = availW.coerceIn(c.dp(180), c.dp(280))
         val popup = PopupWindow(panel, popupW, LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(Color.TRANSPARENT.toDrawable())

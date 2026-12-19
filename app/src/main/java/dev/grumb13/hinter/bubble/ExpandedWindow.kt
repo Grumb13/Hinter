@@ -879,8 +879,10 @@ class ExpandedWindow(
         val margin = ctx.dp(10)
         val anchor = appMenuAnchor?.let { rowItems[it] }
         val maxW = (rootW - 2 * margin).coerceAtLeast(ctx.dp(200))
+        // 1.7.0 (U6): 2 margins (was 3) so the five value pills in a split row reach 48 dp
+        // on a 360 dp phone (280 dp menu -> 256 dp content -> 48 dp each).
         val w = if (anchor == null) manageBar.width.coerceIn(ctx.dp(272), ctx.dp(340)).coerceAtMost(maxW)
-        else minOf(ctx.dp(288), (rootW - sideBarW - 3 * margin).coerceAtLeast(ctx.dp(200)))
+        else minOf(ctx.dp(288), (rootW - sideBarW - 2 * margin).coerceAtLeast(ctx.dp(200)))
         // 1.7.0: never taller than the screen between the bars; the rows scroll inside.
         val maxH = (rootH - insetTop - insetBottom - 2 * margin).coerceAtLeast(ctx.dp(160))
         appMenu.measure(
