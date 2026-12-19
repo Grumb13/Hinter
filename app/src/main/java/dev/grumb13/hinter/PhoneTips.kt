@@ -25,7 +25,7 @@ object PhoneTips {
 
     /** String ids, the maker's own tips first, then the ones for every phone. */
     fun tips(brand: Brand?): List<Int> = when (brand) {
-        Brand.SAMSUNG -> listOf(R.string.tips_samsung_sleep, R.string.tips_samsung_games)
+        Brand.SAMSUNG -> listOf(R.string.tips_samsung_sleep, R.string.tips_samsung_games, R.string.tips_samsung_edge)
         Brand.XIAOMI -> listOf(R.string.tips_xiaomi_autostart, R.string.tips_xiaomi_popups)
         Brand.OPPO -> listOf(R.string.tips_oppo_background, R.string.tips_oppo_lock)
         null -> emptyList()

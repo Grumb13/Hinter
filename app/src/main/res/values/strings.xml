@@ -34,8 +34,9 @@
     <string name="tips_title_brand">Tips for %1$s phones</string>
     <string name="tips_show">%1$s. Tap to show them.</string>
     <string name="tips_hide">%1$s. Tap to hide them.</string>
-    <string name="tips_samsung_sleep">Settings → Battery → Background usage limits: keep Hinter and Shizuku out of Sleeping apps and Deep sleeping apps, and set both to Unrestricted.</string>
+    <string name="tips_samsung_sleep">Settings → Battery → Background usage limits (older phones: Battery and device care → Battery): add Hinter and Shizuku to Never sleeping apps, keep them out of Sleeping apps and Deep sleeping apps, and set both to Unrestricted.</string>
     <string name="tips_samsung_games">Samsung\'s game service can switch a game\'s mode by itself, which drops a frame-rate limit. Hinter notices it within about 20 seconds and sets the limit again.</string>
+    <string name="tips_samsung_edge">If the Edge panel handle sits on the same edge as Hinter\'s sidebar handle, put one of them on the other side or at another height (Appearance → Sidebar), so each swipe reaches the one you mean.</string>
     <string name="tips_xiaomi_autostart">Allow Autostart for Hinter and Shizuku, and set their Battery saver to No restrictions.</string>
     <string name="tips_xiaomi_popups">In Hinter\'s Other permissions, allow Display pop-up windows while running in the background.</string>
     <string name="tips_oppo_background">In each app\'s Battery usage, allow background activity and auto launch for Hinter and Shizuku.</string>
