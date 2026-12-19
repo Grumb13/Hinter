@@ -35,7 +35,7 @@ android {
         applicationId = "dev.grumb13.hinter"
         minSdk = 29
         targetSdk = 36
-        versionCode = 84
+        versionCode = 85
         versionName = "1.7.0"
 
         resValue("string", "app_name", "Hinter")
