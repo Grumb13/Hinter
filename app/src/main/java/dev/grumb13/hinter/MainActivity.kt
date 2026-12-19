@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
         transaction.setMaxLifecycle(fragment, Lifecycle.State.RESUMED)
         transaction.runOnCommit {
             when (fragment) {
-                is StatusFragment -> fragment.refreshFromHost()
+                // StatusFragment refreshes in its own onResume (RESUMED is set above).
                 is AppearanceFragment -> fragment.refreshFromHost()
                 is SettingsFragment -> fragment.refreshFromHost()
             }

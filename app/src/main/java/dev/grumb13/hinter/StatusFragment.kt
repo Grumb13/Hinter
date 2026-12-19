@@ -137,8 +137,12 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
 
     private fun refresh() {
         val root = view ?: return
+        // 1.7.0: each of these is a call into Shizuku or Android: asked once per refresh.
+        val shizukuUp = isShizukuSetup()
+        val allowed = shizukuUp && isShizukuAllowed()
+        val overlayOk = Settings.canDrawOverlays(requireContext())
         setupRow(
-            root, R.id.rowShizukuRunning, R.string.main_shizuku_running, isShizukuSetup(), R.string.main_action_open
+            root, R.id.rowShizukuRunning, R.string.main_shizuku_running, shizukuUp, R.string.main_action_open
         ) {
             val context = requireContext()
             val intent = context.packageManager.getLaunchIntentForPackage(context.getString(R.string.package_shizuku))
@@ -151,7 +155,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         }
         setupRow(
             root, R.id.rowShizukuPermission, R.string.main_shizuku_permission,
-            isShizukuSetup() && isShizukuAllowed(), R.string.main_action_allow
+            allowed, R.string.main_action_allow
         ) {
             if (!isShizukuSetup()) {
                 Toast.makeText(requireContext(), R.string.main_needs_setup, Toast.LENGTH_SHORT).show()
@@ -165,7 +169,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         }
         setupRow(
             root, R.id.rowOverlay, R.string.main_overlay_permission,
-            Settings.canDrawOverlays(requireContext()), R.string.main_action_allow
+            overlayOk, R.string.main_action_allow
         ) {
             val context = requireContext()
             try {
@@ -178,7 +182,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             }
         }
 
-        val ready = ready()
+        val ready = allowed
         val on = prefs.bubbleEnabled && ready
         val orb = root.findViewById<PowerOrbView>(R.id.bubbleOrb)
         orb.isEnabled = ready
@@ -200,7 +204,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             on -> R.string.main_hero_tap_stop
             else -> R.string.main_hero_tap_start
         })
-        refreshSetupFold(root, isShizukuSetup() && isShizukuAllowed() && Settings.canDrawOverlays(requireContext()))
+        refreshSetupFold(root, allowed && overlayOk)
     }
 
     /** 1.6.9: "In the bubble now" - one row per app with what it draws now; gone while off or empty. */
