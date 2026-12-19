@@ -3,6 +3,7 @@ package dev.grumb13.hinter
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.view.View
@@ -14,6 +15,7 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
+import dev.grumb13.hinter.bubble.PanelPower
 import dev.grumb13.hinter.services.ExtendService
 import java.util.Locale
 
@@ -77,6 +79,42 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             ExtendService.instance?.controller?.onTapPositionLoggingChanged(checked)
         }
         refreshDragAway(root)
+        bindSwitch(root, R.id.muteHiddenSwitch, prefs.muteHidden) {
+            prefs.muteHidden = it
+            ExtendService.instance?.controller?.onSoundSettingsChanged()
+        }
+    }
+
+    /** 1.7.0: a plain on/off row: shows [value], saves through [save] on a change. */
+    private fun bindSwitch(root: View, id: Int, value: Boolean, enabled: Boolean = true, save: (Boolean) -> Unit) {
+        val switch = root.findViewById<MaterialSwitch>(id)
+        switch.setOnCheckedChangeListener(null)
+        switch.isChecked = value && enabled
+        switch.isEnabled = enabled
+        switch.setOnCheckedChangeListener { _, checked -> save(checked) }
+    }
+
+    /**
+     * 1.7.0: 60 Hz and Steady performance while a game shows in the panel. Steady is
+     * greyed out where Android does not offer it; the note under it says which.
+     */
+    private fun bindPanelPower(root: View) {
+        val sixtyOk = PanelPower.canCapRefreshRate
+        val steadyOk = PanelPower.canSustain && try {
+            requireContext().getSystemService(PowerManager::class.java).isSustainedPerformanceModeSupported
+        } catch (_: Exception) {
+            false
+        }
+        bindSwitch(root, R.id.perfSixtySwitch, prefs.sixtyWhilePlaying, sixtyOk) {
+            prefs.sixtyWhilePlaying = it
+            ExtendService.instance?.controller?.onPanelPowerSettingsChanged()
+        }
+        bindSwitch(root, R.id.perfSteadySwitch, prefs.steadyWhilePlaying, steadyOk) {
+            prefs.steadyWhilePlaying = it
+            ExtendService.instance?.controller?.onPanelPowerSettingsChanged()
+        }
+        root.findViewById<TextView>(R.id.perfSteadyNote)
+            .setText(if (steadyOk) R.string.main_perf_steady_yes else R.string.main_perf_steady_no)
     }
 
     /** 1.6.6: what the panel does when an app goes to the background (default: it closes). */
@@ -104,6 +142,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             .setText(if (supported) R.string.main_perf_foot else R.string.main_fps_limit_unsupported)
         perfRows.forEach { bindPerfRow(root, it, supported) }
         bindResolutionRow(root)
+        bindPanelPower(root)
     }
 
     /**

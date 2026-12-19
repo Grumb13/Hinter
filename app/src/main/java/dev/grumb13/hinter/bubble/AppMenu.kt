@@ -29,10 +29,20 @@ data class AppMenuState(
     /** The Resolution row - Settings' value and the app's own (null = follow Settings). */
     val showScale: Boolean = false,
     val globalScale: Int = DisplayScale.DEFAULT,
-    val ownScale: Int? = null
+    val ownScale: Int? = null,
+    /** 1.7.0: Settings' switch per [AppToggle] and the app's own choice (null = follow Settings). */
+    val toggles: Map<AppToggle, ToggleChoice> = emptyMap(),
+    /** 1.7.0: the app's display now (true = landscape); null hides the Orientation row. */
+    val landscape: Boolean? = null,
+    /** 1.7.0: the orientation is the app's own choice (not from its manifest). */
+    val ownOrientation: Boolean = false
 ) {
-    val hasOwn: Boolean get() = own.values.any { it != null } || ownScale != null
+    val hasOwn: Boolean get() = own.values.any { it != null } || ownScale != null ||
+        toggles.values.any { it.own != null } || ownOrientation
 }
+
+/** 1.7.0: one on/off row of an app's menu. [available] false greys it out (this phone lacks it). */
+data class ToggleChoice(val global: Boolean, val own: Boolean?, val available: Boolean = true)
 
 /** One pill in a row: [value] null = follow Settings ("Global"). Pure, so it is unit-tested. */
 data class AppMenuOption(val value: Int?, val selected: Boolean)
@@ -60,6 +70,12 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
 
         /** The app's own resolution; [value] null = follow Settings. */
         fun onScale(pkg: String, value: Int?)
+
+        /** 1.7.0: the app's own on/off choice for [toggle]; [value] null = follow Settings. */
+        fun onToggle(pkg: String, toggle: AppToggle, value: Boolean?)
+
+        /** 1.7.0: turn the app's display (true = landscape). */
+        fun onOrientation(pkg: String, landscape: Boolean)
     }
 
     private var palette = Palette.graphite(true)
@@ -84,6 +100,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         removeAllViews()
         addView(header(state))
         state.panelSize?.let { size -> addView(sizeRow(state.pkg, size)) }
+        state.landscape?.let { addView(orientationRow(state, it)) }
         listOf(
             FpsPolicy.Kind.HIDDEN to R.string.app_menu_hidden,
             FpsPolicy.Kind.PLAYING to R.string.app_menu_playing,
@@ -93,6 +110,58 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
             addView(fpsRow(state, kind, ctx.getString(title)))
         }
         if (state.showScale) addView(scaleRow(state))
+        listOf(
+            AppToggle.SIXTY to Triple(R.string.app_menu_sixty, R.string.app_menu_on, R.string.app_menu_off),
+            AppToggle.STEADY to Triple(R.string.app_menu_steady, R.string.app_menu_on, R.string.app_menu_off),
+            AppToggle.MUTE to Triple(R.string.app_menu_sound, R.string.app_menu_mute, R.string.app_menu_sound_on)
+        ).forEach { (t, labels) ->
+            state.toggles[t]?.let { addView(toggleRow(state.pkg, t, it, labels)) }
+        }
+    }
+
+    /** 1.7.0: Portrait / Landscape - turns the app's display now and is remembered for the app. */
+    private fun orientationRow(state: AppMenuState, landscape: Boolean): View {
+        val title = ctx.getString(R.string.app_menu_orientation)
+        val note = ctx.getString(if (state.ownOrientation) R.string.app_menu_own else R.string.app_menu_from_app)
+        return section(title, note).apply {
+            addView(pills(listOf(false, true).map { l ->
+                val label = ctx.getString(if (l) R.string.app_menu_landscape else R.string.app_menu_portrait)
+                Pill(label, l == landscape, wide = true, desc = "$title: $label") {
+                    listener.onOrientation(state.pkg, l)
+                }
+            }))
+        }
+    }
+
+    /**
+     * 1.7.0: Global (Settings' value) / [labels].second (on) / [labels].third (off).
+     * For Sound the "on" of the switch is Mute, so its labels are given the other way round.
+     */
+    private fun toggleRow(pkg: String, t: AppToggle, c: ToggleChoice, labels: Triple<Int, Int, Int>): View {
+        val title = ctx.getString(labels.first)
+        val onLabel = ctx.getString(labels.second)
+        val offLabel = ctx.getString(labels.third)
+        val note = ctx.getString(
+            when {
+                !c.available -> R.string.app_menu_unavailable
+                c.own == null -> R.string.app_menu_follows
+                else -> R.string.app_menu_own
+            }
+        )
+        return section(title, note).apply {
+            val options = listOf<Boolean?>(null, true, false)
+            addView(pills(options.map { v ->
+                val label = when (v) {
+                    null -> ctx.getString(R.string.app_menu_global, if (c.global) onLabel else offLabel)
+                    true -> onLabel
+                    false -> offLabel
+                }
+                Pill(label, v == c.own, wide = v == null, desc = "$title: $label") {
+                    listener.onToggle(pkg, t, v)
+                }
+            }))
+            if (!c.available) alpha = 0.45f
+        }
     }
 
     /** Global (Settings' value) / 100 / 80 / 75 %. Read when the app is added, so it says so. */

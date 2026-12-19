@@ -59,6 +59,12 @@
     <string name="main_perf_screen_off_desc">Games you keep running with the moon while the phone screen is off. With both rows on, the lower limit applies; only the row above when the screen comes on again.</string>
     <string name="main_perf_hot">When the phone is hot</string>
     <string name="main_perf_hot_desc">The game you are looking at in the panel, from the first heat level. Full speed again when the phone has cooled down.</string>
+    <string name="main_perf_sixty">60 Hz while you play</string>
+    <string name="main_perf_sixty_desc">While a game shows in the panel, Hinter asks Android to keep the screen at 60 Hz instead of jumping to 120 Hz on every touch. Saves screen power; a tap can show up to 8 ms later. Full screen is not affected.</string>
+    <string name="main_perf_steady">Steady performance while you play</string>
+    <string name="main_perf_steady_desc">While a game shows in the panel, Hinter asks for steady speed instead of top speed, so the phone heats up more slowly. Top fps can be a little lower.</string>
+    <string name="main_perf_steady_yes">✓ Supported on this phone</string>
+    <string name="main_perf_steady_no">Not supported on this phone</string>
     <string name="main_perf_foot">Frames per second; off = no limit from Hinter. Full screen never has a limit. Uses Android\'s Game Mode, so apps that are not games keep full speed. Each app can have its own choice in its menu in the bubble.</string>
     <string name="main_fps_limit_unsupported">Requires Android 13 or higher (Android Game Mode).</string>
     <string name="main_display_title">Display</string>
@@ -67,6 +73,8 @@
     <string name="main_drag_away_desc">Dragged to the bottom, or Hide, while other apps are in the bubble.</string>
     <string name="main_drag_away_close">Close the panel</string>
     <string name="main_drag_away_next">Show the next app</string>
+    <string name="main_mute_hidden">Mute hidden apps</string>
+    <string name="main_mute_hidden_desc">Apps in the bubble that you are not looking at make no sound. Sound comes back the moment you open one or move it to full screen. Each app can keep its sound from its menu.</string>
     <string name="main_hide_system_bar">Hide system bar in apps</string>
     <string name="main_hide_system_bar_desc">Hides Android\'s bottom taskbar and extra status bar in regular apps. Games keep system decorations for smooth 60 fps. Applies to newly opened apps.</string>
     <!-- Units and short size labels used in settings and the overlay menus. -->
@@ -109,6 +117,17 @@
     <string name="app_menu_screen_off">Screen off</string>
     <string name="app_menu_hot">When hot</string>
     <string name="app_menu_playing">While you play</string>
+    <string name="app_menu_orientation">Orientation</string>
+    <string name="app_menu_portrait">Portrait</string>
+    <string name="app_menu_landscape">Landscape</string>
+    <string name="app_menu_from_app">from the app</string>
+    <string name="app_menu_sixty">60 Hz</string>
+    <string name="app_menu_steady">Steady</string>
+    <string name="app_menu_sound">Sound when hidden</string>
+    <string name="app_menu_sound_on">Sound</string>
+    <string name="app_menu_mute">Mute</string>
+    <string name="app_menu_on">On</string>
+    <string name="app_menu_unavailable">not on this phone</string>
     <string name="app_menu_global">Global (%1$s)</string>
     <string name="app_menu_off">Off</string>
     <string name="app_menu_follows">follows Settings</string>

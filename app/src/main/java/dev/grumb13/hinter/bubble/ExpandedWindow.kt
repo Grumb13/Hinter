@@ -99,6 +99,12 @@ class ExpandedWindow(
 
         /** The app's own resolution from its menu (applies when it is added next). */
         fun onAppMenuScale(pkg: String, value: Int?)
+
+        /** 1.7.0: an on/off choice in an app's menu; [value] null = follow Settings. */
+        fun onAppMenuToggle(pkg: String, toggle: AppToggle, value: Boolean?)
+
+        /** 1.7.0: Orientation in an app's menu (true = landscape). */
+        fun onAppMenuOrientation(pkg: String, landscape: Boolean)
         /** Sets the "+" app picker's panel size (S / M / L) from the picker dropdown menu. */
         fun onPickerSizeSelected(size: PanelSize)
         fun onScreenshotTap()
@@ -467,6 +473,8 @@ class ExpandedWindow(
         override fun onPanelSize(pkg: String, size: PanelSize) = listener.onAppMenuPanelSize(pkg, size)
         override fun onReset(pkg: String) = listener.onAppMenuReset(pkg)
         override fun onScale(pkg: String, value: Int?) = listener.onAppMenuScale(pkg, value)
+        override fun onToggle(pkg: String, toggle: AppToggle, value: Boolean?) = listener.onAppMenuToggle(pkg, toggle, value)
+        override fun onOrientation(pkg: String, landscape: Boolean) = listener.onAppMenuOrientation(pkg, landscape)
     }).apply {
         visibility = View.GONE
         elevation = ctx.dpF(31f)
@@ -1812,6 +1820,26 @@ class ExpandedWindow(
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (f == params.flags) return
         applyFlags(f, if (on) "focusable" else "not focusable")
+    }
+
+    /**
+     * 1.7.0: what this window asks Android for while a game is shown in the panel
+     * ([PanelPower]): a refresh-rate cap ([maxHz] 0 = none) and sustained performance.
+     * Kept on the window's parameters, so it also holds when the window is shown again.
+     * Returns null when nothing changed, else what was asked (for the log).
+     */
+    fun setPanelPower(maxHz: Float, steady: Boolean): String? {
+        val hz = PanelPower.setMaxRefreshRate(params, maxHz)
+        val st = PanelPower.setSustained(params, steady)
+        if (!hz && !st) return null
+        if (isShowing) {
+            try {
+                wm.updateViewLayout(root, params)
+            } catch (e: Exception) {
+                return "panel window not updated: ${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+        return "screen ${if (maxHz > 0f) "up to ${maxHz.toInt()} Hz" else "free"}, steady performance ${if (steady) "on" else "off"}"
     }
 
     /**

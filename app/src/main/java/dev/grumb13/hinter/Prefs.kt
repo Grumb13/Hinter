@@ -3,6 +3,7 @@ package dev.grumb13.hinter
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.grumb13.hinter.bubble.AppToggle
 import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.bubble.IconSize
@@ -137,7 +138,59 @@ class Prefs(val context: Context) {
     fun bubbleScaleFor(pkg: String): Int = appScale(pkg) ?: bubbleScalePercent
 
     /** Own frame-rate choices or an own resolution (the dot, and what Reset clears). */
-    fun hasOwnChoices(pkg: String): Boolean = hasOwnFps(pkg) || appScale(pkg) != null
+    fun hasOwnChoices(pkg: String): Boolean = hasOwnFps(pkg) || appScale(pkg) != null ||
+        AppToggle.entries.any { appToggle(it, pkg) != null } || appLandscape(pkg) != null
+
+    /** 1.7.0 Settings → Panel → Mute hidden apps. Off by default (Marco, 18/12 mockup). */
+    var muteHidden: Boolean
+        get() = prefs.getBoolean("muteHidden", false)
+        set(value) {
+            prefs.edit { putBoolean("muteHidden", value) }
+        }
+
+    /** 1.7.0 Settings → Performance → 60 Hz while you play. Off by default. */
+    var sixtyWhilePlaying: Boolean
+        get() = prefs.getBoolean("sixtyWhilePlaying", false)
+        set(value) {
+            prefs.edit { putBoolean("sixtyWhilePlaying", value) }
+        }
+
+    /** 1.7.0 Settings → Performance → Steady performance while you play. Off by default. */
+    var steadyWhilePlaying: Boolean
+        get() = prefs.getBoolean("steadyWhilePlaying", false)
+        set(value) {
+            prefs.edit { putBoolean("steadyWhilePlaying", value) }
+        }
+
+    /** The Settings switch behind [t]. */
+    fun globalToggle(t: AppToggle): Boolean = when (t) {
+        AppToggle.MUTE -> muteHidden
+        AppToggle.SIXTY -> sixtyWhilePlaying
+        AppToggle.STEADY -> steadyWhilePlaying
+    }
+
+    /** [pkg]'s own choice for [t] from its menu, or null (it follows Settings). */
+    fun appToggle(t: AppToggle, pkg: String): Boolean? =
+        parseIntMap(prefs.getString(t.key, null))[pkg]?.let { it != 0 }
+
+    fun setAppToggle(t: AppToggle, pkg: String, value: Boolean?) {
+        val map = parseIntMap(prefs.getString(t.key, null)).toMutableMap()
+        if (value == null) map.remove(pkg) else map[pkg] = if (value) 1 else 0
+        prefs.edit { putString(t.key, formatIntMap(map)) }
+    }
+
+    /** What applies to [pkg]: its own choice over Settings. */
+    fun toggleFor(t: AppToggle, pkg: String): Boolean = appToggle(t, pkg) ?: globalToggle(t)
+
+    /** 1.7.0: [pkg]'s own orientation in the bubble (true = landscape), or null (from its manifest). */
+    fun appLandscape(pkg: String): Boolean? =
+        parseIntMap(prefs.getString("appLandscape", null))[pkg]?.let { it != 0 }
+
+    fun setAppLandscape(pkg: String, landscape: Boolean?) {
+        val map = parseIntMap(prefs.getString("appLandscape", null)).toMutableMap()
+        if (landscape == null) map.remove(pkg) else map[pkg] = if (landscape) 1 else 0
+        prefs.edit { putString("appLandscape", formatIntMap(map)) }
+    }
 
     /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). On by default. */
     var measureHitches: Boolean
@@ -182,20 +235,32 @@ class Prefs(val context: Context) {
      * (excluded from backup) because it tracks live system game modes on this device.
      */
     var fpsCapped: Map<String, String>
-        get() {
-            val raw = runtimePrefs.getString("fpsCapped", null) ?: prefs.getString("fpsCapped", "").orEmpty()
-            return raw.split('\n')
-                .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() } }
-                .associate { it[0] to it[1] }
+        get() = readRuntimeMap("fpsCapped")
+        set(value) = writeRuntimeMap("fpsCapped", value)
+
+    /**
+     * 1.7.0: apps Hinter muted while hidden, with their PLAY_AUDIO mode from before
+     * ([HiddenAudioMuter]). Runtime state like [fpsCapped]: excluded from backup.
+     */
+    var mutedApps: Map<String, String>
+        get() = readRuntimeMap("mutedApps")
+        set(value) = writeRuntimeMap("mutedApps", value)
+
+    private fun readRuntimeMap(key: String): Map<String, String> {
+        val raw = runtimePrefs.getString(key, null) ?: prefs.getString(key, "").orEmpty()
+        return raw.split('\n')
+            .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() } }
+            .associate { it[0] to it[1] }
+    }
+
+    private fun writeRuntimeMap(key: String, value: Map<String, String>) {
+        runtimePrefs.edit(commit = true) {
+            putString(key, value.entries.joinToString("\n") { "${it.key}=${it.value}" })
         }
-        set(value) {
-            runtimePrefs.edit(commit = true) {
-                putString("fpsCapped", value.entries.joinToString("\n") { "${it.key}=${it.value}" })
-            }
-            if (prefs.contains("fpsCapped")) {
-                prefs.edit { remove("fpsCapped") }
-            }
+        if (prefs.contains(key)) {
+            prefs.edit { remove(key) }
         }
+    }
 
     /** Lab 8: apps that keep running with the screen off (anti-sleep), per app. */
     @Volatile

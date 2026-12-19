@@ -12,8 +12,12 @@ class BubbleSession(
     val pkg: String,
     val label: String,
     val icon: Drawable,
-    val spec: DisplaySpec
+    spec: DisplaySpec
 ) {
+    /** The app's display size and density; 1.7.0: turned by Orientation in the app's menu. */
+    @Volatile
+    var spec: DisplaySpec = spec
+
     var keepAlive: KeepAliveConsumer? = null
 
     /**

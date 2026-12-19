@@ -109,6 +109,29 @@ class BubbleController(
         supported = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
     )
 
+    // 1.7.0: "Mute hidden apps" (Settings → Panel). Runs on shellIo like the limits.
+    private val audioMuter = HiddenAudioMuter(
+        shell = { cmd ->
+            try {
+                ExtendService.svc?.executeCommand(cmd)
+            } catch (_: Exception) {
+                null
+            }
+        },
+        load = { prefs.mutedApps },
+        save = { prefs.mutedApps = it },
+        log = { msg -> main.post { log(msg) } }
+    )
+
+    /** 1.7.0: this phone can do "Steady performance" (Android has the mode and the window attribute). */
+    private val steadySupported: Boolean by lazy {
+        PanelPower.canSustain && try {
+            ctx.getSystemService(android.os.PowerManager::class.java).isSustainedPerformanceModeSupported
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private val registry = SessionRegistry<BubbleSession> { it.pkg }
 
     // Lab 8: the sidebar's handle in the screen edge replaces the collapsed bubble.
@@ -405,6 +428,8 @@ class BubbleController(
         awakeManager.releaseLeftoverAwake()
         val keep = registry.ordered().map { it.pkg }.toSet()
         runShell { fpsLimiter.uncapAll(keep) }
+        // 1.7.0: Android keeps an app muted after Hinter stops; give leftovers their sound back.
+        runShell { audioMuter.unmuteAll(keep) }
         if (appCache == null) refreshApps(null)
         if (expanded.isShowing) return
         val wasShowing = handle.isShowing
@@ -473,13 +498,15 @@ class BubbleController(
         saveIo.shutdown()
         // Release anti-sleep wake locks and 30 fps caps on a bounded helper thread so
         // shutdown never hangs the main thread if Shizuku shell IPC is slow.
-        val needsCleanup = awakeManager.anyAwake() || prefs.fpsCapped.isNotEmpty() || shellIoLate
+        expanded.setPanelPower(0f, false)
+        val needsCleanup = awakeManager.anyAwake() || prefs.fpsCapped.isNotEmpty() || prefs.mutedApps.isNotEmpty() || shellIoLate
         if (needsCleanup) {
             val cleanupThread = Thread({
                 try { awakeManager.releaseAllAwake("the bubble shut down", sweep = true) } catch (_: Throwable) {}
                 // uncapAll() takes the limiter's lock, so it waits for a cap() still running
                 // on the late shellIo and then removes that cap too.
                 try { if (shellIoLate || prefs.fpsCapped.isNotEmpty()) fpsLimiter.uncapAll() } catch (_: Throwable) {}
+                try { if (shellIoLate || prefs.mutedApps.isNotEmpty()) audioMuter.unmuteAll() } catch (_: Throwable) {}
             }, "bubble-shutdown-cleanup").apply {
                 isDaemon = true
                 start()
@@ -771,6 +798,7 @@ class BubbleController(
         // 1.6.5: full speed when shown, unless "When the phone is hot" applies.
         cancelPendingFpsCap(key)
         applyFpsLimit(key, shown = true)
+        applySound(key, shown = true)
         hideBarsOnShow(key)
         main.removeCallbacks(barHide)
         expanded.setAwake(prefs.isAwake(key))
@@ -780,6 +808,7 @@ class BubbleController(
         if (checkAlive) verifyAlive(s)
         checkBottomBar(key)
         refreshPlayingLimits()
+        refreshPanelPower()
     }
 
     private fun openPicker() {
@@ -853,8 +882,12 @@ class BubbleController(
             s.keepAlive = ka
             log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})" + (miss?.let { " NOT done: $it" } ?: ""))
             if (hidden) scheduleFpsCap(key) else cancelPendingFpsCap(key)
+            if (hidden) applySound(key, shown = false)
             // 1.7.0: after the caller has cleared shownKey (collapse, picker, switch).
-            main.post { refreshPlayingLimits() }
+            main.post {
+                refreshPlayingLimits()
+                refreshPanelPower()
+            }
         } catch (e: Exception) {
             ka?.stop()
             s.keepAlive = null
@@ -984,7 +1017,7 @@ class BubbleController(
         } catch (_: Exception) {
             null
         }
-        runShell { fpsLimiter.verify(pkg, measured, uid)?.let { log(it) } }
+        runShell { fpsLimiter.verify(pkg, measured, uid)?.let { line -> main.post { log(line) } } }
     }
 
     /** 1.6.5: every app in the bubble gets the limit that applies now (settings, screen or heat changed). */
@@ -1040,7 +1073,56 @@ class BubbleController(
         cancelPendingFpsCap(pkg)
         // 1.6.7: always queued (see applyFpsLimit); a no-op for an app without a limit.
         runShell { fpsLimiter.uncap(pkg) }
+        // 1.7.0: the app leaves the bubble (full screen, close): its sound comes back.
+        runShell { audioMuter.unmute(pkg) }
     }
+
+    /**
+     * 1.7.0: [pkg] is silent while hidden when "Mute hidden apps" (or its own choice)
+     * says so. Always queued, like the limits: a mute still waiting on shellIo is
+     * undone by the unmute queued after it. Main thread.
+     */
+    private fun applySound(pkg: String, shown: Boolean) {
+        val mute = !shown && registry.get(pkg) != null && prefs.toggleFor(AppToggle.MUTE, pkg)
+        runShell { if (mute) audioMuter.mute(pkg) else audioMuter.unmute(pkg) }
+    }
+
+    /** 1.7.0: the app shown in the open panel, or null. */
+    private fun shownInPanel(): String? = shownKey?.takeIf { expanded.isShowing && !pickerOpen }
+
+    /** 1.7.0 Settings → Panel → Mute hidden apps changed: every app gets it now. */
+    fun onSoundSettingsChanged() {
+        if (isShutDown) return
+        log("panel settings: hidden apps ${if (prefs.muteHidden) "are muted" else "keep their sound"}")
+        val shown = shownInPanel()
+        registry.ordered().forEach { applySound(it.pkg, shown = it.pkg == shown) }
+    }
+
+    /**
+     * 1.7.0: what the panel window asks Android for now - "60 Hz while you play" and
+     * "Steady performance while you play", only while a game is shown ([PanelPower]).
+     */
+    private fun refreshPanelPower() {
+        if (isShutDown) return
+        val game = gameInPanel()
+        val (hz, steady) = PanelPower.want(
+            game,
+            sixty = game != null && prefs.toggleFor(AppToggle.SIXTY, game),
+            steady = game != null && steadySupported && prefs.toggleFor(AppToggle.STEADY, game)
+        )
+        expanded.setPanelPower(hz, steady)?.let { log("panel window: $it" + (game?.let { g -> " ($g in the panel)" } ?: "")) }
+    }
+
+    /** 1.7.0 Settings → Performance → 60 Hz / Steady performance changed. */
+    fun onPanelPowerSettingsChanged() {
+        if (isShutDown) return
+        log("performance settings: 60 Hz while you play ${if (prefs.sixtyWhilePlaying) "on" else "off"}, " +
+            "steady performance ${if (prefs.steadyWhilePlaying) "on" else "off"}${if (steadySupported) "" else " (not supported here)"}")
+        refreshPanelPower()
+    }
+
+    /** 1.7.0: whether this phone can do "Steady performance" (Settings greys the row out otherwise). */
+    fun isSteadySupported(): Boolean = steadySupported
 
     /** Settings' "Log tap positions": restart the tap log so the next taps are logged. Main thread. */
     fun onTapPositionLoggingChanged(on: Boolean) {
@@ -1419,8 +1501,11 @@ class BubbleController(
         }
     }
 
-    /** The screen's own size and density, matching tablet/landscape orientation when appropriate. */
-    private fun specFor(pkg: String): DisplaySpec {
+    /**
+     * The screen's own size and density, matching tablet/landscape orientation when appropriate.
+     * 1.7.0: the app's own Orientation (its menu) wins when [own].
+     */
+    private fun specFor(pkg: String, own: Boolean = true): DisplaySpec {
         val screen = OverlayWindows.screenSize(wm)
         val dpi = ctx.resources.displayMetrics.densityDpi
         val pm = ctx.packageManager
@@ -1435,7 +1520,11 @@ class BubbleController(
             dpi,
             orientation,
             ctx.resources.configuration.smallestScreenWidthDp
-        )
+        ).let { auto ->
+            val chosen = if (own) prefs.appLandscape(pkg) else null
+            if (chosen == null || chosen == auto.isLandscape) auto
+            else DisplaySpec.forScreen(screen.x, screen.y, dpi, chosen)
+        }
         return scaledForBubble(pkg, full)
     }
 
@@ -1934,7 +2023,17 @@ class BubbleController(
             own = FpsPolicy.Kind.entries.associateWith { prefs.appFps(it, pkg) },
             showScale = true,
             globalScale = prefs.bubbleScalePercent,
-            ownScale = prefs.appScale(pkg)
+            ownScale = prefs.appScale(pkg),
+            toggles = buildMap {
+                // 60 Hz and Steady act only while a game is shown, so only games get them.
+                if (isGameApp(pkg) == true) {
+                    put(AppToggle.SIXTY, ToggleChoice(prefs.sixtyWhilePlaying, prefs.appToggle(AppToggle.SIXTY, pkg), PanelPower.canCapRefreshRate))
+                    put(AppToggle.STEADY, ToggleChoice(prefs.steadyWhilePlaying, prefs.appToggle(AppToggle.STEADY, pkg), steadySupported))
+                }
+                put(AppToggle.MUTE, ToggleChoice(prefs.muteHidden, prefs.appToggle(AppToggle.MUTE, pkg)))
+            },
+            landscape = s.spec.isLandscape,
+            ownOrientation = prefs.appLandscape(pkg) != null
         )
     }
 
@@ -1977,9 +2076,80 @@ class BubbleController(
     override fun onAppMenuReset(pkg: String) {
         prefs.clearAppFps(pkg)
         prefs.setAppScale(pkg, null)
+        AppToggle.entries.forEach { prefs.setAppToggle(it, pkg, null) }
+        val ownOrientation = prefs.appLandscape(pkg) != null
+        prefs.setAppLandscape(pkg, null)
         onAppFpsChanged(pkg)
+        applySound(pkg, shown = pkg == shownInPanel())
+        refreshPanelPower()
+        // Back to the orientation its manifest asks for.
+        if (ownOrientation) rotate(pkg, manifestLandscape(pkg))
         afterAppMenuChange(pkg)
     }
+
+    override fun onAppMenuToggle(pkg: String, toggle: AppToggle, value: Boolean?) {
+        prefs.setAppToggle(toggle, pkg, value)
+        log("own choice for $pkg: ${toggle.name.lowercase(Locale.ROOT)} ${value?.let { if (it) "on" else "off" } ?: "follows settings"}")
+        when (toggle) {
+            AppToggle.MUTE -> applySound(pkg, shown = pkg == shownInPanel())
+            AppToggle.SIXTY, AppToggle.STEADY -> refreshPanelPower()
+        }
+        afterAppMenuChange(pkg)
+    }
+
+    override fun onAppMenuOrientation(pkg: String, landscape: Boolean) {
+        prefs.setAppLandscape(pkg, landscape)
+        rotate(pkg, landscape)
+        afterAppMenuChange(pkg)
+    }
+
+    /**
+     * 1.7.0 Orientation: turns [pkg]'s display now, through the existing resize of the
+     * display (no new display, the app keeps running; it sees a screen of the other
+     * shape, like a phone turned on its side). The panel gets a fresh picture of the
+     * new size, a hidden app a new keep-alive reader. Main thread.
+     */
+    private fun rotate(pkg: String, landscape: Boolean) {
+        val s = registry.get(pkg) ?: return
+        if (s.spec.isLandscape == landscape) return
+        val c = core ?: return
+        val id = c.virtualDisplayIds[pkg] ?: return
+        val svc = ExtendService.svc ?: return
+        if (awakeManager.isRehoming(pkg) || fullScreenHandoff.isBusy) {
+            log("orientation of $pkg not changed: the app is moving")
+            return
+        }
+        val turned = DisplaySpec(s.spec.height, s.spec.width, s.spec.densityDpi)
+        val shown = pkg == shownKey && panelSurface != null
+        try {
+            if (shown) {
+                touchInjector.endGesture("the app turned")
+                // The old panel picture goes with its TextureView; the display draws into
+                // the dummy meanwhile, so the panel's loss is not taken for a lost panel.
+                repointSurface(c, pkg, DummyKeepAlive.shared)
+                panelSurface = null
+            }
+            svc.resizeVirtualDisplay(id, turned.width, turned.height, turned.densityDpi)
+        } catch (e: Exception) {
+            log("turning $pkg failed: ${e.javaClass.simpleName}: ${e.message}")
+            if (shown) select(pkg, checkAlive = false)
+            return
+        }
+        s.spec = turned
+        log("$pkg turned to ${if (landscape) "landscape" else "portrait"}: display $id now ${turned.width}x${turned.height}")
+        if (shown) {
+            expanded.showApp(s, prefs.appPanelSize(pkg))
+        } else if (s.keepAlive != null) {
+            // A hidden app draws into a reader of the old size: give it one of the new size.
+            val old = s.keepAlive
+            s.keepAlive = null
+            park(pkg)
+            old?.stop()
+        }
+    }
+
+    /** 1.7.0: the orientation [pkg]'s manifest asks for in the bubble (what [specFor] gives without an own choice). */
+    private fun manifestLandscape(pkg: String): Boolean = specFor(pkg, own = false).isLandscape
 
     private fun afterAppMenuChange(pkg: String) {
         refreshOwnChoices()

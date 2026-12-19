@@ -34,4 +34,16 @@ class AppMenuModelTest {
         assertFalse(none.hasOwn)
         assertTrue(none.copy(own = none.own + (FpsPolicy.Kind.HOT to FpsPolicy.APP_OFF)).hasOwn)
     }
+
+    @Test
+    fun hasOwn_countsToggleAndOrientationChoices() {
+        fun state(toggles: Map<AppToggle, ToggleChoice> = emptyMap(), ownOrientation: Boolean = false) = AppMenuState(
+            pkg = "p", label = "P", icon = null, panelSize = null,
+            global = emptyMap(), own = emptyMap(), toggles = toggles, landscape = false, ownOrientation = ownOrientation
+        )
+        org.junit.Assert.assertFalse(state().hasOwn)
+        org.junit.Assert.assertFalse(state(mapOf(AppToggle.MUTE to ToggleChoice(true, null))).hasOwn)
+        org.junit.Assert.assertTrue(state(mapOf(AppToggle.MUTE to ToggleChoice(true, false))).hasOwn)
+        org.junit.Assert.assertTrue(state(ownOrientation = true).hasOwn)
+    }
 }
