@@ -2336,9 +2336,11 @@ class BubbleController(
                 sampled[s.pkg] = readerFps
                 statusSampled[s.pkg] = if (shown) rate?.first else readerFps
                 // 1.7.0: a hidden app clearly above the limit Hinter set (Samsung, 18/12).
-                if (!shown && state == Display.STATE_ON &&
-                    limitWatch.onSample(s.pkg, readerFps, reader?.lastWindowMs ?: 0L, fpsLimiter.limitOf(s.pkg), now)
-                ) readerFps?.let { checkFpsLimit(s.pkg, it) }
+                // The watch keeps its own 8 s window across the 2 s open-panel ticks;
+                // time shown or with the display off is no hidden time, so it starts over.
+                if (shown || state != Display.STATE_ON) limitWatch.pause(s.pkg)
+                else if (limitWatch.onSample(s.pkg, readerFps, reader?.lastWindowMs ?: 0L, fpsLimiter.limitOf(s.pkg), now))
+                    readerFps?.let { checkFpsLimit(s.pkg, it) }
             }
             val hz = info?.refreshRate ?: 60f
             s.pkg to SidebarRing.of(

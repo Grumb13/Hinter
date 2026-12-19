@@ -6,6 +6,39 @@ import org.junit.Test
 
 class LimitWatchTest {
     @Test
+    fun openPanelCombinesTwoSecondSamplesWithoutMixingLimits() {
+        val w = LimitWatch()
+        repeat(7) { assertFalse(w.onSample("g", 48.0, 2000, 30, it * 2000L)) }
+        repeat(7) { assertFalse(w.onSample("g", 48.0, 2000, 15, 14000L + it * 2000L)) }
+        assertTrue(w.onSample("g", 48.0, 2000, 15, 28000))
+        assertFalse(w.onSample("g", 48.0, 10000, 15, 38000))
+        assertFalse(w.onSample("g", 48.0, 10000, 15, 48000))
+    }
+
+    @Test
+    fun weightsByTimeAndForgetsPartialWindowWhenShown() {
+        val w = LimitWatch(needed = 1)
+        assertFalse(w.onSample("g", 90.0, 1000, 30, 1000))
+        assertFalse(w.onSample("g", 20.0, 7000, 30, 8000))
+        assertFalse(w.onSample("g", 50.0, 6000, 30, 14000))
+        assertFalse(w.onSample("g", null, 0, null, 15000))
+        assertFalse(w.onSample("g", 50.0, 2000, 30, 17000))
+        assertTrue(w.onSample("g", 50.0, 6000, 30, 23000))
+    }
+
+    @Test
+    fun pauseDropsTheHalfWindowAndTheOverCount() {
+        val w = LimitWatch(needed = 2)
+        assertFalse(w.onSample("g", 50.0, 8000, 30, 8000))
+        assertFalse(w.onSample("g", 50.0, 6000, 30, 14000))
+        // Shown in the panel or its display went off: nothing hidden to judge.
+        w.pause("g")
+        assertFalse(w.onSample("g", 50.0, 2000, 30, 16000))
+        assertFalse(w.onSample("g", 50.0, 8000, 30, 24000))
+        assertTrue(w.onSample("g", 50.0, 8000, 30, 32000))
+    }
+
+    @Test
     fun twoLooksOverTheLimit_thenOneCheckPerMinute() {
         val w = LimitWatch()
         assertFalse(w.onSample("g", 47.0, 10_000, 30, 0))

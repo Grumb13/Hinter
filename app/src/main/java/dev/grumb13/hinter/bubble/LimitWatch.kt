@@ -13,13 +13,30 @@ package dev.grumb13.hinter.bubble
 class LimitWatch(private val needed: Int = 2) {
     private val over = HashMap<String, Int>()
     private val lastCheck = HashMap<String, Long>()
+    private class Window(val limit: Int, var ms: Long = 0, var weighted: Double = 0.0)
+    private val windows = HashMap<String, Window>()
 
     /**
      * One look at [pkg]: it drew [fps] over the last [windowMs] while its limit is
      * [limit] (null = none known). True when the limit should be checked now.
      */
     fun onSample(pkg: String, fps: Double?, windowMs: Long, limit: Int?, now: Long): Boolean {
-        if (fps == null || limit == null || windowMs < MIN_WINDOW_MS || !isOver(fps, limit)) {
+        if (fps == null || !fps.isFinite() || limit == null || windowMs <= 0) {
+            windows.remove(pkg)
+            over.remove(pkg)
+            return false
+        }
+        val window = windows[pkg]?.takeIf { it.limit == limit } ?: Window(limit).also {
+            windows[pkg] = it
+            over.remove(pkg)
+        }
+        window.weighted += fps * windowMs
+        window.ms += windowMs
+        if (window.ms < MIN_WINDOW_MS) return false
+        val average = window.weighted / window.ms
+        window.ms = 0
+        window.weighted = 0.0
+        if (!isOver(average, limit)) {
             over.remove(pkg)
             return false
         }
@@ -33,8 +50,18 @@ class LimitWatch(private val needed: Int = 2) {
         return true
     }
 
+    /**
+     * [pkg] is not hidden on a lit display right now (shown in the panel, or its
+     * display is off): its half-filled window and over-count no longer describe it.
+     */
+    fun pause(pkg: String) {
+        windows.remove(pkg)
+        over.remove(pkg)
+    }
+
     /** Only the apps in [pkgs] are kept (the others left the bubble). */
     fun retain(pkgs: Set<String>) {
+        windows.keys.retainAll(pkgs)
         over.keys.retainAll(pkgs)
         lastCheck.keys.retainAll(pkgs)
     }
