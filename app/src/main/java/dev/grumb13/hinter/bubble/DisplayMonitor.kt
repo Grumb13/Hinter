@@ -232,6 +232,13 @@ internal class DisplayMonitor(
         null
     }
 
+    /** 1.7.0: [id]'s size now (width to height), as the app process sees it, or null. */
+    fun sizeOf(id: Int): Pair<Int, Int>? = try {
+        displayManager?.getDisplay(id)?.mode?.let { it.physicalWidth to it.physicalHeight }
+    } catch (_: Exception) {
+        null
+    }
+
     fun stateOf(id: Int): Int? = try {
         displayManager?.getDisplay(id)?.state
     } catch (_: Exception) {

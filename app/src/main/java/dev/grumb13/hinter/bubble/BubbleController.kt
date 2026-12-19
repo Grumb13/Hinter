@@ -1599,7 +1599,10 @@ class BubbleController(
      * The screen's own size and density, matching tablet/landscape orientation when appropriate.
      * 1.7.0: the app's own Orientation (its menu) wins when [own].
      */
-    private fun specFor(pkg: String, own: Boolean = true): DisplaySpec {
+    private fun specFor(pkg: String, own: Boolean = true): DisplaySpec = scaledForBubble(pkg, fullSpecFor(pkg, own))
+
+    /** [specFor] before "Resolution in the bubble" (which keeps the shape). */
+    private fun fullSpecFor(pkg: String, own: Boolean): DisplaySpec {
         val screen = OverlayWindows.screenSize(wm)
         val dpi = ctx.resources.displayMetrics.densityDpi
         val pm = ctx.packageManager
@@ -1608,7 +1611,7 @@ class BubbleController(
         } catch (_: Exception) {
             -1
         }
-        val full = DisplaySpec.forActivity(
+        return DisplaySpec.forActivity(
             screen.x,
             screen.y,
             dpi,
@@ -1619,7 +1622,6 @@ class BubbleController(
             if (chosen == null || chosen == auto.isLandscape) auto
             else DisplaySpec.forScreen(screen.x, screen.y, dpi, chosen)
         }
-        return scaledForBubble(pkg, full)
     }
 
     /**
@@ -2198,8 +2200,9 @@ class BubbleController(
     }
 
     override fun onAppMenuOrientation(pkg: String, landscape: Boolean) {
-        prefs.setAppLandscape(pkg, landscape)
-        rotate(pkg, landscape)
+        // 1.7.0: remembered only when the display turned (or already had that shape).
+        if (rotate(pkg, landscape)) prefs.setAppLandscape(pkg, landscape)
+        else registry.get(pkg)?.let { toast("${it.label} could not be turned now") }
         afterAppMenuChange(pkg)
     }
 
@@ -2209,15 +2212,19 @@ class BubbleController(
      * shape, like a phone turned on its side). The panel gets a fresh picture of the
      * new size, a hidden app a new keep-alive reader. Main thread.
      */
-    private fun rotate(pkg: String, landscape: Boolean) {
-        val s = registry.get(pkg) ?: return
-        if (s.spec.isLandscape == landscape) return
-        val c = core ?: return
-        val id = c.virtualDisplayIds[pkg] ?: return
-        val svc = ExtendService.svc ?: return
+    private fun rotate(pkg: String, landscape: Boolean): Boolean {
+        val s = registry.get(pkg) ?: return false
+        if (s.spec.isLandscape == landscape) return true
+        val c = core
+        val id = c?.virtualDisplayIds?.get(pkg)
+        val svc = ExtendService.svc
+        if (c == null || id == null || svc == null) {
+            log("orientation of $pkg not changed: ${if (svc == null) "no connection to Shizuku" else "its display is gone"}")
+            return false
+        }
         if (awakeManager.isRehoming(pkg) || fullScreenHandoff.isBusy) {
             log("orientation of $pkg not changed: the app is moving")
-            return
+            return false
         }
         val turned = DisplaySpec(s.spec.height, s.spec.width, s.spec.densityDpi)
         val shown = pkg == shownKey && panelSurface != null
@@ -2233,23 +2240,61 @@ class BubbleController(
         } catch (e: Exception) {
             log("turning $pkg failed: ${e.javaClass.simpleName}: ${e.message}")
             if (shown) select(pkg, checkAlive = false)
-            return
+            return false
         }
+        val before = s.spec
         s.spec = turned
         log("$pkg turned to ${if (landscape) "landscape" else "portrait"}: display $id now ${turned.width}x${turned.height}")
+        repicture(s, shown)
+        // 1.7.0: the resize answers nothing and does nothing when the helper process no
+        // longer holds the display - look at its size once the change has reached us.
+        main.postDelayed({ checkTurn(pkg, id, turned, before) }, TURN_CHECK_MS)
+        return true
+    }
+
+    /** After [s]'s size changed: a fresh panel picture, or a hidden app's reader of the new size. */
+    private fun repicture(s: BubbleSession, shown: Boolean) {
         if (shown) {
-            expanded.showApp(s, prefs.appPanelSize(pkg))
+            expanded.showApp(s, prefs.appPanelSize(s.pkg))
         } else if (s.keepAlive != null) {
             // A hidden app draws into a reader of the old size: give it one of the new size.
             val old = s.keepAlive
             s.keepAlive = null
-            park(pkg)
+            park(s.pkg)
             old?.stop()
         }
     }
 
+    private fun checkTurn(pkg: String, id: Int, wanted: DisplaySpec, before: DisplaySpec) {
+        val s = registry.get(pkg) ?: return
+        if (s.spec != wanted || core?.virtualDisplayIds?.get(pkg) != id) return
+        val size = displayMonitor.sizeOf(id)
+        when (TurnCheck.result(wanted, before, size)) {
+            TurnCheck.Result.TOOK -> {}
+            TurnCheck.Result.UNKNOWN -> log("turning $pkg not confirmed: display $id is ${size?.let { "${it.first}x${it.second}" } ?: "not readable"}")
+            TurnCheck.Result.DID_NOT -> {
+                log("turning $pkg did not take: display $id is still ${before.width}x${before.height} - back to that")
+                s.spec = before
+                // Remember the shape it really has (none = what its manifest asks for).
+                if (prefs.appLandscape(pkg) == wanted.isLandscape) {
+                    prefs.setAppLandscape(pkg, before.isLandscape.takeUnless { it == manifestLandscape(pkg) })
+                    afterAppMenuChange(pkg)
+                }
+                val shown = pkg == shownKey && panelSurface != null
+                if (shown) {
+                    touchInjector.endGesture("the turn was undone")
+                    try { core?.let { repointSurface(it, pkg, DummyKeepAlive.shared) } } catch (_: Exception) {}
+                    panelSurface = null
+                }
+                repicture(s, shown)
+                toast("${s.label} could not be turned")
+            }
+        }
+    }
+
     /** 1.7.0: the orientation [pkg]'s manifest asks for in the bubble (what [specFor] gives without an own choice). */
-    private fun manifestLandscape(pkg: String): Boolean = specFor(pkg, own = false).isLandscape
+    // 1.7.0: the shape only - no "resolution in the bubble" log line or package scan per Reset.
+    private fun manifestLandscape(pkg: String): Boolean = fullSpecFor(pkg, own = false).isLandscape
 
     private fun afterAppMenuChange(pkg: String) {
         refreshOwnChoices()
@@ -2632,6 +2677,9 @@ class BubbleController(
         const val RING_IDLE_TICK_MS = 10_000L
         /** Settle delay after park() before the hidden fps limit (v1.5.7: 450 ms; 1.6.6: 200 ms, short hides ran uncapped). */
         const val HIDDEN_FPS_CAP_DELAY_MS = 200L
+
+        /** 1.7.0: how long after a turn the display's new size is looked at ([TurnCheck]). */
+        const val TURN_CHECK_MS = 500L
         /** 1.6.7: the heat limit on the shown app goes only after this long without heat (no flapping). */
         const val HOT_RELEASE_MS = 30_000L
         /** 1.6.3: the Taskbar check runs this long after a game's panel opens (the bar settles). */
