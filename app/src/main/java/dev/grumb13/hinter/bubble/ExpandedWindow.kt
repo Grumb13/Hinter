@@ -141,6 +141,10 @@ class ExpandedWindow(
 
     // True from hide() until the window is removed.
     private var hiding = false
+
+    // 1.7.0: the 60 Hz cap / steady performance the window really carries ([setPanelPower]).
+    private var powerHz = 0f
+    private var powerSteady = false
     // The running hide()'s finish (removal + its onLand/onRemoved), for finishHide().
     private var pendingFinish: (() -> Unit)? = null
     private var hideTimeout: Runnable? = null
@@ -1838,9 +1842,15 @@ class ExpandedWindow(
             try {
                 wm.updateViewLayout(root, params)
             } catch (e: Exception) {
+                // Like applyFlags: keep what the window really has, so the next call
+                // tries again instead of seeing "nothing changed".
+                PanelPower.setMaxRefreshRate(params, powerHz)
+                PanelPower.setSustained(params, powerSteady)
                 return "panel window not updated: ${e.javaClass.simpleName}: ${e.message}"
             }
         }
+        powerHz = maxHz
+        powerSteady = steady
         return "screen ${if (maxHz > 0f) "up to ${maxHz.toInt()} Hz" else "free"}, steady performance ${if (steady) "on" else "off"}"
     }
 

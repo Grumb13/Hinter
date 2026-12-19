@@ -596,6 +596,9 @@ class BubbleController(
         pickerOpen = false
         // The displays died with the root process: nothing to cancel on.
         touchInjector.resetGesture()
+        // 1.7.0: no game in the panel any more - the window must not keep 60 Hz/Steady.
+        refreshPlayingLimits()
+        refreshPanelPower()
         updateCount()
         if (had > 0) {
             log("root process lost - $had apps removed from the bubble")
@@ -952,6 +955,13 @@ class BubbleController(
     private fun park(key: String, hidden: Boolean = true) {
         val s = registry.get(key) ?: return
         if (shownKey == key) panelSurface = null
+        // 1.7.0: after the caller has cleared shownKey (collapse, picker, switch) -
+        // also when parking fails below, so 60 Hz, Steady and the playing limits
+        // never stay set for a game that left the panel.
+        main.post {
+            refreshPlayingLimits()
+            refreshPanelPower()
+        }
         val c = core ?: return
         if (!c.virtualDisplayIds.containsKey(key)) return
         var ka = s.keepAlive
@@ -969,11 +979,6 @@ class BubbleController(
             log("$key -> keep-alive (${if (ka == null) "dummy" else "reader"})" + (miss?.let { " NOT done: $it" } ?: ""))
             if (hidden) scheduleFpsCap(key) else cancelPendingFpsCap(key)
             if (hidden) applySound(key, shown = false)
-            // 1.7.0: after the caller has cleared shownKey (collapse, picker, switch).
-            main.post {
-                refreshPlayingLimits()
-                refreshPanelPower()
-            }
         } catch (e: Exception) {
             ka?.stop()
             s.keepAlive = null
@@ -1744,6 +1749,12 @@ class BubbleController(
         stopping += s
         main.postDelayed({ stopKeepAlive(s) }, 1200)
         updateCount()
+        // 1.7.0: the shown app left without park() (no display release): drop its
+        // 60 Hz/Steady and the playing limits; showing the next app sets them again.
+        if (wasShown && !destroyDisplay) main.post {
+            refreshPlayingLimits()
+            refreshPanelPower()
+        }
         if (expanded.isShowing) {
             // Lab 2: the shown app was closed and others stay: its card (still
             // its last picture, the app is parked) fades out first, then the
