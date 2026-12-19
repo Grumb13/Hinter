@@ -132,8 +132,11 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         root.findViewById<View>(R.id.tipsSummary).contentDescription =
             getString(if (tipsOpen) R.string.tips_hide else R.string.tips_show, title)
         root.findViewById<TextView>(R.id.tipsBody).apply {
-            text = PhoneTips.tips(brand).joinToString("\n") { "\u2022 " + getString(it) } +
-                "\n\n" + getString(R.string.tips_names_differ)
+            text = getString(
+                R.string.tips_body,
+                PhoneTips.tips(brand).joinToString("\n") { getString(R.string.tips_bullet, getString(it)) },
+                getString(R.string.tips_names_differ)
+            )
             visibility = if (tipsOpen) View.VISIBLE else View.GONE
         }
     }
