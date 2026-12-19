@@ -179,7 +179,6 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         refreshSetupFold(root, isShizukuSetup() && isShizukuAllowed() && Settings.canDrawOverlays(requireContext()))
     }
 
-    /** 1.6.7: all three ready = one line ("All set"), the rows on a tap; anything missing shows the rows. */
     /** 1.6.9: "In the bubble now" - one row per app with what it draws now; gone while off or empty. */
     private fun renderRunning(root: View, apps: List<StatusApp>) {
         root.findViewById<View>(R.id.runningGroup).visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
@@ -212,7 +211,8 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
                 shape = GradientDrawable.OVAL
                 setStroke(px(2), accent)
             }
-            addView(ImageView(ctx).apply { setImageDrawable(app.icon) }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
+            // Its own copy: one Drawable shared with the sidebar would follow whichever view drew it last.
+            addView(ImageView(ctx).apply { setImageDrawable(app.icon?.constantState?.newDrawable()?.mutate() ?: app.icon) }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
         }
         val texts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -257,6 +257,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         }
     }
 
+    /** 1.6.7: all three ready = one line ("All set"), the rows on a tap; anything missing shows the rows. */
     private fun refreshSetupFold(root: View, allReady: Boolean) {
         val summary = root.findViewById<View>(R.id.setupSummary)
         val rows = root.findViewById<View>(R.id.setupRows)
