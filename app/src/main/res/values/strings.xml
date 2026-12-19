@@ -152,6 +152,7 @@
     <string name="service_launch_failed">Could not start %1$s: %2$s</string>
     <string name="service_turned_off">Bubble turned off. Open %1$s to turn it back on.</string>
     <string name="service_shizuku_unavailable">Shizuku is not available: %1$s</string>
+    <string name="service_root_no_answer">Shizuku did not start Hinter\'s helper. Open Shizuku, check that it is running, then turn the bubble off and on.</string>
     <plurals name="service_released_orphans">
         <item quantity="one">Released %d leftover screen from a previous run.</item>
         <item quantity="other">Released %d leftover screens from a previous run.</item>

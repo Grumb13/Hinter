@@ -135,6 +135,11 @@ class ExtendService : Service(), BubbleController.Host {
     @Volatile
     private var binding = false
 
+    // 1.7.0: a bind that never answers (S25 Ultra log 18/12: off and straight
+    // back on, no answer for 46 s until a force stop) is asked again, twice.
+    private var bindTries = 0
+    private val bindWatch = Runnable { onBindSilent() }
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         main.post {
             if (!destroyed && svc == null && prefs.bubbleEnabled) {
@@ -147,6 +152,8 @@ class ExtendService : Service(), BubbleController.Host {
     private val svcConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             binding = false
+            main.removeCallbacks(bindWatch)
+            bindTries = 0
             if (destroyed) {
                 logging.i("Ignored a RootService connect for a stopped service instance.", "ExtendService")
                 return
@@ -347,9 +354,12 @@ class ExtendService : Service(), BubbleController.Host {
         }
         if (binding || destroyed) return
         binding = true
+        bindTries++
         logging.i("Attempting to start RootService.", "ExtendService")
         try {
             Shizuku.bindUserService(svcArgs, svcConnection)
+            main.removeCallbacks(bindWatch)
+            main.postDelayed(bindWatch, BIND_ANSWER_MS)
         } catch (e: Exception) {
             binding = false
             logging.e(e, "ExtendService")
@@ -360,6 +370,27 @@ class ExtendService : Service(), BubbleController.Host {
             ).show()
             stopSelf()
         }
+    }
+
+    /** No answer from Shizuku [BIND_ANSWER_MS] after a bind: drop the request and ask again. */
+    private fun onBindSilent() {
+        if (destroyed || svc != null || !binding) return
+        val waited = BIND_ANSWER_MS / 1000
+        try {
+            Shizuku.unbindUserService(svcArgs, svcConnection, false)
+            Shizuku.unbindUserService(svcArgs, svcConnection, true)
+        } catch (e: Exception) {
+            logging.i("Dropping the unanswered RootService request failed: ${e.javaClass.simpleName}: ${e.message}", "ExtendService")
+        }
+        binding = false
+        if (bindTries > BIND_RETRIES) {
+            logging.i("RootService did not answer in $bindTries tries of $waited s - giving up", "ExtendService")
+            bindTries = 0
+            Toast.makeText(applicationContext, getString(R.string.service_root_no_answer), Toast.LENGTH_LONG).show()
+            return
+        }
+        logging.i("RootService did not answer within $waited s - asking Shizuku again (try ${bindTries + 1})", "ExtendService")
+        bindPrivilegedService()
     }
 
     private fun grantOwnPerms() {
@@ -467,6 +498,12 @@ class ExtendService : Service(), BubbleController.Host {
         private const val TOAST_ERROR_MAX_CHARS = 120
         /** Upper bound for releasing every virtual display at teardown (ends early when done). */
         private const val DESTROY_ALL_MAX_MS = 1500L
+
+        /** How long a bind may go unanswered before it is asked again (a normal one takes 0.1-0.6 s). */
+        private const val BIND_ANSWER_MS = 10_000L
+
+        /** Extra binds after the first unanswered one. */
+        private const val BIND_RETRIES = 2
 
         /** Lives as long as this app process: the root process's watchdog links to its death. */
         private val CLIENT_TOKEN = android.os.Binder()
