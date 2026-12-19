@@ -62,16 +62,19 @@ internal class ClientCleanupTracker {
                     when (argv.getOrNull(2)) {
                         "list-modes" -> HiddenFpsLimiter.currentMode(output)?.let { lastMode[pkg] = it }
                         "set" -> if (!HiddenFpsLimiter.isSetFailed(output)) {
-                            capped[pkg] = HiddenFpsLimiter.restoreModeFor(lastMode[pkg] ?: "standard")
+                            capped.putIfAbsent(pkg, HiddenFpsLimiter.restoreModeFor(lastMode[pkg] ?: "standard"))
                         }
-                        "reset" -> capped -= pkg
+                        "reset" -> if (!HiddenFpsLimiter.isSetFailed(output)) {
+                            capped.remove(pkg)
+                            lastMode.remove(pkg)
+                        }
                     }
                 }
             }
         }
     }
 
-    /** The commands that undo what is still in force, in order: wake locks, then fps caps. */
+    /** Undo only changes still owned by this client. */
     fun cleanupCommands(): List<String> = synchronized(lock) {
         wakeLocks.map { AwakeLocks.release(it) } +
             muted.map { (pkg, mode) -> "/system/bin/cmd appops set $pkg PLAY_AUDIO $mode" } +

@@ -6,6 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClientCleanupTrackerTest {
+    private val pkg = "com.example.game"
+    private val held = "Display 7, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b held=true, refCount=1}"
+
+    private fun ClientCleanupTracker.run(cmd: String, out: String?) = noteCommand(CommandPolicy.tokenize(cmd), out)
 
     @Test
     fun deathRestoresOnlySuccessfulMutesWithKnownPriorMode() {
@@ -22,10 +26,18 @@ class ClientCleanupTrackerTest {
         t.run("$cmd set $pkg PLAY_AUDIO foreground", "")
         assertTrue(t.cleanupCommands().isEmpty())
     }
-    private val pkg = "com.example.game"
-    private val held = "Display 7, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b held=true, refCount=1}"
 
-    private fun ClientCleanupTracker.run(cmd: String, out: String?) = noteCommand(CommandPolicy.tokenize(cmd), out)
+    @Test
+    fun repeatedCapAfterOemSwitchPreservesOriginalMode() {
+        val t = ClientCleanupTracker()
+        val cmd = "/system/bin/cmd game"
+        t.run("$cmd list-modes $pkg", "current mode: battery")
+        t.run("$cmd set --fps 30 $pkg", "")
+        t.run("$cmd list-modes $pkg", "current mode: standard")
+        t.run("$cmd set --fps 15 $pkg", "")
+        t.run("$cmd reset $pkg", "Failed: not available")
+        assertEquals("$cmd mode battery $pkg", t.cleanupCommands().firstOrNull())
+    }
 
     @Test
     fun heldWakeLocksAreReleasedAndReleasedOnesForgotten() {
