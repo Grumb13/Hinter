@@ -1,5 +1,6 @@
 package dev.grumb13.hinter.lib
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
@@ -31,6 +32,7 @@ import java.lang.reflect.Method
  * excluded are ever given back, so tasks the system itself excludes (system
  * bubbles, desktop windowing) are never touched.
  */
+@SuppressLint("PrivateApi") // hidden APIs are this file's purpose; every call is caught
 object RecentsExclusion {
     private const val TAG = "RecentsExclusion"
 

@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.view.View
+import androidx.core.graphics.withClip
 import kotlin.math.roundToInt
 
 /**
@@ -89,10 +90,9 @@ class IrisMaskView(
         maskPath.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         maskPath.addCircle(originX, originY, radius, Path.Direction.CW)
 
-        canvas.save()
-        canvas.clipPath(maskPath)
-        canvas.drawBitmap(bitmap, srcRect, dstRect, bmpPaint)
-        canvas.restore()
+        canvas.withClip(maskPath) {
+            drawBitmap(bitmap, srcRect, dstRect, bmpPaint)
+        }
 
         // Subtle luminous rim along the expanding iris wavefront.
         canvas.drawCircle(originX, originY, radius, rimPaint)

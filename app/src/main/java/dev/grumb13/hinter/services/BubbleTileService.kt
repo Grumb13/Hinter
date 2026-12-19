@@ -116,7 +116,8 @@ class BubbleTileService : TileService() {
                     PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 )
             } else {
-                @Suppress("DEPRECATION")
+                // Below Android 14 the PendingIntent overload does not exist.
+                @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                 startActivityAndCollapse(intent)
             }
         } catch (e: Exception) {

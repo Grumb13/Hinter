@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.withTranslation
 
 /**
  * Lab 8: the black "island" that grows out of the screen edge (sidebar
@@ -88,11 +89,10 @@ class EdgeTabDrawable(
         val w = b.width().toFloat()
         val h = b.height().toFloat()
         if (w <= 0f || h <= 0f) return
-        val save = canvas.save()
-        canvas.translate(b.left.toFloat(), b.top.toFloat())
-        if (!onRight) canvas.scale(-1f, 1f, w / 2f, 0f)
-        canvas.drawPath(path, paint)
-        canvas.restoreToCount(save)
+        canvas.withTranslation(b.left.toFloat(), b.top.toFloat()) {
+            if (!onRight) scale(-1f, 1f, w / 2f, 0f)
+            drawPath(path, paint)
+        }
     }
 
     override fun setAlpha(alpha: Int) {

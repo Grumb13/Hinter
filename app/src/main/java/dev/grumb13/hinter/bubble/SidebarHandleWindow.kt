@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -351,10 +350,8 @@ class SidebarHandleWindow(
             super.onLayout(changed, left, top, right, bottom)
             updateDrawableBounds()
             // No Back gesture on the handle - only there (see the class comment).
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                exclusion.set(0, 0, width, height)
-                systemGestureExclusionRects = listOf(exclusion)
-            }
+            exclusion.set(0, 0, width, height)
+            systemGestureExclusionRects = listOf(exclusion)
         }
 
         fun updateDrawableBounds() {
@@ -363,7 +360,7 @@ class SidebarHandleWindow(
             drawable.setBounds(l, padY, l + tabW, padY + tabH)
         }
 
-        override fun draw(canvas: Canvas) {
+        override fun onDraw(canvas: Canvas) {
             drawable.draw(canvas)
         }
     }

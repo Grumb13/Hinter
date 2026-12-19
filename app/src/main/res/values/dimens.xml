@@ -1,10 +1,10 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!--
         Material 1.14.0's BottomNavigation item layout applies this dimension
         directly as padding below the labels, bypassing the itemPaddingBottom
         style attribute. Override it so the labels fit the compact 64dp bar.
     -->
-    <dimen name="m3_bottom_nav_item_padding_bottom">0dp</dimen>
+    <dimen name="m3_bottom_nav_item_padding_bottom" tools:override="true" tools:ignore="UnusedResources">0dp</dimen>
     <dimen name="glass_navigation_dock_height">74dp</dimen>
     <dimen name="glass_navigation_bottom_gap">4dp</dimen>
     <!-- Breathing room under the last card, above the floating dock. -->

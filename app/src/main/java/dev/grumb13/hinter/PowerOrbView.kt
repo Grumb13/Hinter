@@ -15,6 +15,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Switch
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.withScale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -134,51 +135,50 @@ class PowerOrbView @JvmOverloads constructor(
             glowPaint.shader = glow
             canvas.drawCircle(cx, cy, r + dp(GLOW_DP), glowPaint)
         }
-        canvas.save()
-        canvas.scale(breathe, breathe, cx, cy)
-        discPaint.color = surface
-        canvas.drawCircle(cx, cy, r, discPaint)
-        // The ring sits inside the disc's edge.
-        val ringW = dp(9f)
-        val ringR = r - dp(6f) - ringW / 2f
-        ringPaint.strokeWidth = ringW
-        ringPaint.shader = null
-        ringPaint.color = track
-        canvas.drawCircle(cx, cy, ringR, ringPaint)
-        if (on) {
-            spin.setRotate(angle, cx, cy)
-            sweep?.setLocalMatrix(spin)
-            ringPaint.shader = sweep
-            canvas.drawCircle(cx, cy, ringR, ringPaint)
+        canvas.withScale(breathe, breathe, cx, cy) {
+            discPaint.color = surface
+            canvas.drawCircle(cx, cy, r, discPaint)
+            // The ring sits inside the disc's edge.
+            val ringW = dp(9f)
+            val ringR = r - dp(6f) - ringW / 2f
+            ringPaint.strokeWidth = ringW
             ringPaint.shader = null
-        }
-        // Power glyph and the word under it.
-        val ink = if (on) live else muted
-        val g = r * 0.25f
-        val gy = cy - r * 0.10f
-        glyphPaint.color = ink
-        glyphPaint.strokeWidth = dp(3.2f)
-        arc.set(cx - g, gy - g, cx + g, gy + g)
-        canvas.drawArc(arc, -50f, 280f, false, glyphPaint)
-        canvas.drawLine(cx, gy - g * 1.25f, cx, gy - g * 0.15f, glyphPaint)
-        textPaint.color = ink
-        textPaint.textSize = r * 0.15f
-        canvas.drawText(context.getString(if (isOn) R.string.main_orb_on else R.string.main_orb_off), cx, gy + g + r * 0.30f, textPaint)
-        // One dot per app on the ring, in the sidebar's colours.
-        if (on) {
-            val dotR = dp(6f)
-            dotRim.strokeWidth = dp(2.5f)
-            dotRim.color = surface
-            dots.forEachIndexed { i, isCapped ->
-                val a = ((-90f + i * DOT_STEP_DEG) * PI / 180.0).toFloat()
-                val x = cx + ringR * cos(a)
-                val y = cy + ringR * sin(a)
-                dotPaint.color = if (isCapped) capped else live
-                canvas.drawCircle(x, y, dotR, dotPaint)
-                canvas.drawCircle(x, y, dotR, dotRim)
+            ringPaint.color = track
+            canvas.drawCircle(cx, cy, ringR, ringPaint)
+            if (on) {
+                spin.setRotate(angle, cx, cy)
+                sweep?.setLocalMatrix(spin)
+                ringPaint.shader = sweep
+                canvas.drawCircle(cx, cy, ringR, ringPaint)
+                ringPaint.shader = null
+            }
+            // Power glyph and the word under it.
+            val ink = if (on) live else muted
+            val g = r * 0.25f
+            val gy = cy - r * 0.10f
+            glyphPaint.color = ink
+            glyphPaint.strokeWidth = dp(3.2f)
+            arc.set(cx - g, gy - g, cx + g, gy + g)
+            canvas.drawArc(arc, -50f, 280f, false, glyphPaint)
+            canvas.drawLine(cx, gy - g * 1.25f, cx, gy - g * 0.15f, glyphPaint)
+            textPaint.color = ink
+            textPaint.textSize = r * 0.15f
+            canvas.drawText(context.getString(if (isOn) R.string.main_orb_on else R.string.main_orb_off), cx, gy + g + r * 0.30f, textPaint)
+            // One dot per app on the ring, in the sidebar's colours.
+            if (on) {
+                val dotR = dp(6f)
+                dotRim.strokeWidth = dp(2.5f)
+                dotRim.color = surface
+                dots.forEachIndexed { i, isCapped ->
+                    val a = ((-90f + i * DOT_STEP_DEG) * PI / 180.0).toFloat()
+                    val x = cx + ringR * cos(a)
+                    val y = cy + ringR * sin(a)
+                    dotPaint.color = if (isCapped) capped else live
+                    canvas.drawCircle(x, y, dotR, dotPaint)
+                    canvas.drawCircle(x, y, dotR, dotRim)
+                }
             }
         }
-        canvas.restore()
     }
 
     override fun setEnabled(enabled: Boolean) {

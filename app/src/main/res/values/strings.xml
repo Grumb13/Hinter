@@ -87,7 +87,6 @@
     <string name="bubble_minimize">Minimize</string>
     <string name="bubble_open_full_screen">Open in full screen</string>
     <string name="bubble_full_screen_background">Full screen in the background</string>
-    <string name="picker_panel_size">App picker size: %1$s</string>
     <string name="picker_menu_options">App picker options</string>
     <string name="picker_menu_panel_size">Panel size</string>
     <string name="picker_menu_icon_size">Icon size</string>
@@ -129,6 +128,10 @@
     <string name="logs_export_failed">Export failed: %1$s</string>
     <string name="logs_export_share">Share log</string>
     <string name="logs_back">Back</string>
+    <!-- Glyphs and a label pattern, the same in every language. -->
+    <string name="glyph_back" translatable="false">←</string>
+    <string name="glyph_chevron" translatable="false">›</string>
+    <string name="log_level_label" translatable="false">%1$s %2$s</string>
     <string name="logs_invalid_number">Invalid number</string>
     <string name="logs_search_hint">Filter logs…</string>
     <string name="logs_filter_all">All</string>
@@ -136,9 +139,15 @@
     <string name="logs_filter_info">Info</string>
     <string name="logs_filter_debug">Debug</string>
     <string name="logs_clear_confirm_title">Clear old logs?</string>
-    <string name="logs_clear_confirm_message">Logs older than %1$d day(s) will be permanently removed.</string>
+    <plurals name="logs_clear_confirm_message">
+        <item quantity="one">Logs older than %1$d day will be permanently removed.</item>
+        <item quantity="other">Logs older than %1$d days will be permanently removed.</item>
+    </plurals>
     <string name="logs_clear_all_message">All stored logs will be permanently removed.</string>
-    <string name="logs_cleared">Logs older than %1$d day(s) were cleared.</string>
+    <plurals name="logs_cleared">
+        <item quantity="one">Logs older than %1$d day were cleared.</item>
+        <item quantity="other">Logs older than %1$d days were cleared.</item>
+    </plurals>
     <string name="logs_copied">Log entry copied.</string>
     <string name="service_launch_failed">Could not start %1$s: %2$s</string>
     <string name="service_turned_off">Bubble turned off. Open %1$s to turn it back on.</string>
@@ -199,7 +208,6 @@
     <string name="bubble_awake_on">On</string>
     <string name="bubble_awake_off">Off</string>
     <!-- Lab 8b: sidebar settings on the main screen -->
-    <string name="main_sidebar_title">Sidebar</string>
     <string name="main_sidebar_edge">Edge</string>
     <string name="main_sidebar_left">Left</string>
     <string name="main_sidebar_right">Right</string>
@@ -219,11 +227,13 @@
     <string name="look_reset_title">Reset appearance?</string>
     <string name="look_reset_message">Restore all sidebar, handle, panel, and color settings to their defaults.</string>
     <string name="look_section_theme">Theme and shape</string>
-    <string name="look_section_colors">Overlay colors</string>
     <string name="look_section_status_colors">App status colors</string>
     <string name="look_section_colors_all">Colors</string>
     <string name="look_colors_title">All colors</string>
-    <string name="look_colors_closed">%1$d colors for the overlay and the app status. Tap to show them.</string>
+    <plurals name="look_colors_closed">
+        <item quantity="one">%1$d color for the overlay and the app status. Tap to show it.</item>
+        <item quantity="other">%1$d colors for the overlay and the app status. Tap to show them.</item>
+    </plurals>
     <string name="look_colors_open">Tap a color to change it, or here to fold them away.</string>
     <string name="look_sidebar_edge_desc">The side of the screen the handle and the bar sit on.</string>
     <string name="look_sidebar_hide_desc">The bar closes by itself when nothing is touched.</string>
@@ -266,9 +276,6 @@
     <string name="look_color_stalled_desc">Ring, border, and restart button if an app stops drawing.</string>
     <string name="look_preview_editing">Previewing: %1$s</string>
     <string name="look_preview_app">Open app</string>
-    <string name="look_preview_handle">Handle</string>
-    <string name="look_preview_bar">Sidebar</string>
-    <string name="look_preview_controls">Controls</string>
     <string name="look_change_color">Change %1$s color, currently %2$s</string>
     <string name="look_color_preset">Color %1$s</string>
     <string name="look_hue">Hue</string>
@@ -317,9 +324,7 @@
 
     <string name="look_dim">Dim idle handle</string>
     <string name="look_dim_desc">Dim the handle after 3 seconds without use.</string>
-    <string name="look_compact">Compact</string>
     <string name="look_normal">Normal</string>
-    <string name="look_large">Large</string>
     <string name="look_backdrop">Backdrop darkness</string>
     <string name="look_backdrop_desc">How strongly the open panel darkens the screen behind it.</string>
     <string name="look_theme_default">Follow theme</string>

@@ -1,5 +1,6 @@
 package dev.grumb13.hinter.adapters
 
+import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -22,6 +23,7 @@ class LogAdapter(
 
     data class LogEntry(val time: String, val level: Level, val message: String)
 
+    @SuppressLint("NotifyDataSetChanged")
     fun setLogs(logs: Map<String, String>) {
         items.clear()
         // Convert map to list of LogEntry. Keep insertion order of the map.
@@ -32,6 +34,7 @@ class LogAdapter(
             val level = Level.fromKey(levelKey) ?: Level.INFO
             items.add(LogEntry(timePart, level, value))
         }
+        // The whole list is replaced, so there is no narrower change event to send.
         notifyDataSetChanged()
     }
 
@@ -54,7 +57,7 @@ class LogAdapter(
 
         fun bind(entry: LogEntry) {
             timeTv.text = entry.time
-            levelTv.text = "${entry.level.name} ${LEVEL_EMOJI[entry.level].orEmpty()}"
+            levelTv.text = itemView.context.getString(R.string.log_level_label, entry.level.name, LEVEL_EMOJI[entry.level].orEmpty())
             contentTv.text = entry.message
             container?.setBackgroundColor(LEVEL_BG_COLOR[entry.level] ?: DEFAULT_BG_COLOR)
             itemView.setOnClickListener { onEntryClick?.invoke(entry) }

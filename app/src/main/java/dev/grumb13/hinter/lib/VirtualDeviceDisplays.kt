@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit
  * APP_STREAMING profile: created once (`cmd companiondevice associate`), then
  * reused; Android keeps it. Runs in the shell process.
  */
+@SuppressLint("PrivateApi") // hidden APIs are this file's purpose; every call is caught
 object VirtualDeviceDisplays {
     private const val TAG = "VirtualDeviceDisplays"
     private const val SHELL = "com.android.shell"

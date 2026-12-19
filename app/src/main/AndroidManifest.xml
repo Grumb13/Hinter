@@ -42,6 +42,7 @@
                 android:noHistory="true"
                 android:autoRemoveFromRecents="true"
                 android:screenOrientation="locked"
+                tools:ignore="DiscouragedApi"
                 android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation|colorMode|fontScale|layoutDirection|locale"/>
 
         <service

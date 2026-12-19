@@ -159,7 +159,7 @@ class LogsActivity : AppCompatActivity() {
         clearLogsBtn.setOnClickListener {
             val days = lastValidDays
             val message = if (days == 0) getString(R.string.logs_clear_all_message)
-            else getString(R.string.logs_clear_confirm_message, days)
+            else resources.getQuantityString(R.plurals.logs_clear_confirm_message, days, days)
             clearDialog?.dismiss()
             var dialog: AlertDialog? = null
             dialog = MaterialAlertDialogBuilder(this)
@@ -173,7 +173,7 @@ class LogsActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             clearLogsBtn.isEnabled = true
-                            Toast.makeText(applicationContext, getString(R.string.logs_cleared, days), Toast.LENGTH_LONG).show()
+                            Toast.makeText(applicationContext, resources.getQuantityString(R.plurals.logs_cleared, days, days), Toast.LENGTH_LONG).show()
                             updateLogView()
                         }
                     }

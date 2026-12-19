@@ -44,8 +44,11 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isNotEmpty
+import androidx.core.view.isVisible
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -394,11 +397,9 @@ class ExpandedWindow(
         setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.surface))
         cardElevation = this@ExpandedWindow.cardElevation
         strokeWidth = 0
-        // Lab 9: a softer, wider shadow (Android 9+).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            outlineSpotShadowColor = 0x66000000
-            outlineAmbientShadowColor = 0x33000000
-        }
+        // Lab 9: a softer, wider shadow.
+        outlineSpotShadowColor = 0x66000000
+        outlineAmbientShadowColor = 0x33000000
     }
     // Taps on the card must not fall through to the scrim (no ripple on the card itself).
     private val column = LinearLayout(ctx).apply {
@@ -796,7 +797,7 @@ class ExpandedWindow(
     // ---- 1.6.7: an app's own menu --------------------------------------------
 
 
-    val isAppMenuOpen: Boolean get() = appMenu.visibility == View.VISIBLE
+    val isAppMenuOpen: Boolean get() = appMenu.isVisible
 
     /** The app whose menu is open, or null. */
     val appMenuPkg: String? get() = if (isAppMenuOpen) appMenuState?.pkg else null
@@ -1479,7 +1480,7 @@ class ExpandedWindow(
         }
         placeCaret()
         val anchor = start ?: CardMorph.nearCorner(box, 0.14f, alignRight)
-        val showPill = manageBar.visibility == View.VISIBLE
+        val showPill = manageBar.isVisible
         val pillShiftPx = ctx.dpF(14f)
         if (showPill) {
             manageBar.animate().cancel()
@@ -1581,7 +1582,7 @@ class ExpandedWindow(
             if (bubbleFrame.alpha < 1f) fade(bubbleFrame, 1f, 100)
         }
         manageBar.translationY = 0f
-        if (manageBar.visibility == View.VISIBLE && manageBar.alpha < 1f) {
+        if (manageBar.isVisible && manageBar.alpha < 1f) {
             fade(manageBar, 1f, 120)
         }
     }
@@ -2021,7 +2022,7 @@ class ExpandedWindow(
         content.background = null
         content.addView(picker, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         manageBar.animate().cancel()
-        if (!needsReveal && manageBar.visibility == View.VISIBLE && !animationsDisabled()) {
+        if (!needsReveal && manageBar.isVisible && !animationsDisabled()) {
             manageBar.animate().alpha(0f).translationY(ctx.dpF(14f))
                 .setDuration(look.anim.durationMillis(180L))
                 .setInterpolator(EXIT)
@@ -2232,7 +2233,7 @@ class ExpandedWindow(
         if (w <= 0 || h <= 0) return null
         return try {
             // Half size like the app still: the transition scales it to the card.
-            Bitmap.createBitmap(maxOf(1, w / 2), maxOf(1, h / 2), Bitmap.Config.ARGB_8888).also { bmp ->
+            createBitmap(maxOf(1, w / 2), maxOf(1, h / 2)).also { bmp ->
                 picker.draw(Canvas(bmp).apply { scale(0.5f, 0.5f) })
             }
         } catch (_: Throwable) {
@@ -2751,7 +2752,7 @@ class ExpandedWindow(
         // Narrow phones (< 399 dp): the wider columns give up their extra width first; below
         // 48 dp per column the dock scrolls rather than shrinking its touch targets.
         val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, awakeSwitch, screenshotBtn, appBtn, closeBtn)
-            .filter { it.visibility == View.VISIBLE }
+            .filter { it.isVisible }
         val dividerSpace = ctx.dp(9) * dockDividers.size
         // The columns are sized against the STANDARD side padding (as before 1.6.4);
         // DockFit below may then give that padding up on narrow phones.
@@ -2851,7 +2852,7 @@ class ExpandedWindow(
         } else {
             LinearLayout.LayoutParams(plusTouchSize, plusTouchSize)
         }
-        if (rowList.childCount > 0) lp.topMargin = rowGap * if (rowList.childCount == 1) 2 else 1
+        if (rowList.isNotEmpty()) lp.topMargin = rowGap * if (rowList.childCount == 1) 2 else 1
         rowList.addView(view, lp)
     }
 
@@ -3022,7 +3023,7 @@ class ExpandedWindow(
         v.translationY = 0f
         if (v.width > 0 && v.height > 0) {
             try {
-                val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+                val bmp = createBitmap(v.width, v.height)
                 v.draw(Canvas(bmp))
                 val vLoc = IntArray(2)
                 val rLoc = IntArray(2)

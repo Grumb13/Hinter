@@ -15,6 +15,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.services.ExtendService
+import java.util.Locale
 
 /** Performance (frame-rate limits), the panel, display, Logs and troubleshooting. 1.6.7: Sidebar moved to Appearance. */
 class SettingsFragment : Fragment(R.layout.fragment_settings) {
@@ -151,7 +152,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         switch.isEnabled = enabled
         row.buttonIds.forEachIndexed { i, id ->
             root.findViewById<MaterialButton>(id).apply {
-                text = choices[i].toString()
+                text = String.format(Locale.getDefault(), "%d", choices[i])
                 isEnabled = enabled
             }
         }

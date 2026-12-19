@@ -20,19 +20,14 @@
 
     <!-- Same in both themes: these sit on the dark scrim/fade or on the bubble. -->
     <color name="on_scrim">#FFE8E9EC</color>
-    <color name="badge">#FFE8E9EC</color>
     <color name="drop_target_fill">#33E8E9EC</color>
 
     <!-- Lab 8: the sidebar (black in both themes, like the mockup). -->
     <color name="sidebar_bar">#FF000000</color>
     <color name="sidebar_text">#FFC9CCD3</color>
-    <color name="ring_asleep">#FF6B6F78</color>
-    <color name="awake_on_bg">#FFE6E8EC</color>
-    <color name="awake_on_icon">#FF111111</color>
 
     <!-- Lab 8c: the panel's bottom bar in the sidebar's look (both themes, the notes §37 mockup). -->
     <color name="dock_bar">#FF121316</color>
-    <color name="dock_tile">#FF24262B</color>
 
     <!-- Light mode frosted glass navigation dock; dark variant lives in values-night/colors.xml. -->
     <color name="glass_nav_surface">#E0F4F6F7</color>

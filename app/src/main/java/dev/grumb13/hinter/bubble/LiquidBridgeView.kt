@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import androidx.core.view.isGone
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -127,7 +128,7 @@ class LiquidBridgeView(ctx: Context) : View(ctx) {
     }
 
     fun clear() {
-        if (!active && visibility == GONE) return
+        if (!active && isGone) return
         active = false
         bridgePath.reset()
         edgePath.reset()

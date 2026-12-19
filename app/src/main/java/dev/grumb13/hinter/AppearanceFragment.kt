@@ -253,7 +253,7 @@ class AppearanceFragment : Fragment() {
             visibility = if (colorsOpen) View.VISIBLE else View.GONE
         }
         val allKeys = OVERLAY_COLOR_KEYS + STATUS_COLOR_KEYS
-        val foldSummary = { if (colorsOpen) getString(R.string.look_colors_open) else getString(R.string.look_colors_closed, allKeys.size) }
+        val foldSummary = { if (colorsOpen) getString(R.string.look_colors_open) else resources.getQuantityString(R.plurals.look_colors_closed, allKeys.size, allKeys.size) }
         val foldRow = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

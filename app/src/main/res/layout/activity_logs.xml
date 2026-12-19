@@ -7,7 +7,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:animateLayoutChanges="true"
-        android:background="?android:attr/colorBackground"
         tools:context=".LogsActivity">
 
     <LinearLayout
@@ -35,7 +34,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:gravity="center"
-                    android:text="←"
+                    android:text="@string/glyph_back"
                     android:textSize="22sp"
                     android:textColor="?android:attr/textColorPrimary"
                     android:background="?attr/selectableItemBackgroundBorderless"
@@ -90,7 +89,7 @@
                     android:textColor="?android:attr/textColorPrimary"
                     android:textColorHint="?android:attr/textColorSecondary"
                     android:textSize="14sp"
-                    android:singleLine="true"
+                    android:inputType="text"
                     android:imeOptions="actionSearch"
                     android:importantForAutofill="no"/>
 
@@ -166,8 +165,8 @@
                         android:gravity="center"
                         android:inputType="number"
                         android:ems="2"
+                        android:importantForAutofill="no"
                         android:text="@string/logs_default_days"
-                        android:hint="@string/logs_default_days"
                         android:contentDescription="@string/logs_days_desc"/>
 
                 <TextView

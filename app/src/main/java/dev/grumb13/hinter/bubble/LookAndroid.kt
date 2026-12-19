@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.core.graphics.createBitmap
 
 /** Lab 9: the Android side of [LookSettings] - the palette from the phone's state, app colours, motion. */
 object LookAndroid {
@@ -52,7 +53,7 @@ object LookAndroid {
         if (icon == null) return null
         return try {
             val size = 24
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(size, size)
             val c = Canvas(bmp)
             val d = icon.constantState?.newDrawable()?.mutate() ?: icon
             d.setBounds(0, 0, size, size)

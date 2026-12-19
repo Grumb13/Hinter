@@ -6,7 +6,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.Editable
@@ -27,7 +26,10 @@ import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -529,7 +531,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         val popupW = availW.coerceIn(c.dp(180), c.dp(240))
         val popup = PopupWindow(panel, popupW, LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             elevation = c.dpF(12f)
             setOnDismissListener {
                 if (optionsPopup === this) optionsPopup = null
@@ -570,7 +572,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     private fun updateCurrentCardVisibility() {
         val q = search.text?.toString()?.trim().orEmpty()
-        currentCard.visibility = if (showOnScreen && searchRow.visibility == VISIBLE && q.isEmpty() && currentApp != null) VISIBLE else GONE
+        currentCard.isVisible = showOnScreen && searchRow.isVisible && q.isEmpty() && currentApp != null
     }
 
     fun showLoading() {
@@ -786,9 +788,9 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                 isClickable = true
                 isFocusable = true
                 isLongClickable = true
-                val ta = c.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackgroundBorderless))
-                background = ta.getDrawable(0)
-                ta.recycle()
+                c.withStyledAttributes(attrs = intArrayOf(android.R.attr.selectableItemBackgroundBorderless)) {
+                    background = getDrawable(0)
+                }
                 layoutParams = RecyclerView.LayoutParams(itemWidth, RecyclerView.LayoutParams.WRAP_CONTENT)
                 val iconPx = c.dp(iconDpFor(pickerIconSize))
                 addView(icon, LayoutParams(iconPx, iconPx))

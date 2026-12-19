@@ -3,6 +3,7 @@ package dev.grumb13.hinter
 import android.content.Intent
 import android.animation.ValueAnimator
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -17,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.content.withStyledAttributes
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
@@ -194,10 +196,12 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         val ctx = requireContext()
         val density = resources.displayMetrics.density
         fun px(dp: Int) = (dp * density).toInt()
-        val colors = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary, android.R.attr.textColorSecondary))
-        val primary = colors.getColorStateList(0)
-        val secondary = colors.getColorStateList(1)
-        colors.recycle()
+        var primary: ColorStateList? = null
+        var secondary: ColorStateList? = null
+        ctx.withStyledAttributes(attrs = R.styleable.ShellText) {
+            primary = getColorStateList(R.styleable.ShellText_android_textColorPrimary)
+            secondary = getColorStateList(R.styleable.ShellText_android_textColorSecondary)
+        }
         // Green ring = runs freely, amber = a frame-rate limit holds it (the orb's dot colours).
         val accent = ContextCompat.getColor(ctx, if (app.capped) R.color.status_capped else R.color.live)
         val fpsText = app.fps?.let { getString(R.string.main_running_fps, it) } ?: getString(R.string.main_running_fps_unknown)
@@ -302,9 +306,9 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             state.setText(actionRes)
             state.contentDescription = null
             state.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent))
-            val ta = requireActivity().obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
-            state.background = ta.getDrawable(0)
-            ta.recycle()
+            requireActivity().withStyledAttributes(attrs = intArrayOf(android.R.attr.selectableItemBackground)) {
+                state.background = getDrawable(0)
+            }
             state.setOnClickListener { action() }
         }
     }

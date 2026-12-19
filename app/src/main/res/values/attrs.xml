@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Theme text colours the main screen reads in code (StatusFragment's running rows). -->
+    <declare-styleable name="ShellText">
+        <attr name="android:textColorPrimary"/>
+        <attr name="android:textColorSecondary"/>
+    </declare-styleable>
+</resources>

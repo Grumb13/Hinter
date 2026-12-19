@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import dev.grumb13.hinter.MainActivity
 import dev.grumb13.hinter.R
 
@@ -108,7 +109,7 @@ class AwakeNotifier(private val ctx: Context) {
         if (d is BitmapDrawable && d.bitmap != null) return d.bitmap
         val size = (48 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         return try {
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(size, size)
             val c = Canvas(bmp)
             val copy = d.constantState?.newDrawable()?.mutate() ?: d
             copy.setBounds(0, 0, size, size)

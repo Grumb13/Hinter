@@ -3,6 +3,7 @@ package dev.grumb13.hinter.lib
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import androidx.core.content.edit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,7 +62,7 @@ object CrashLog {
                     TAG
                 )
             }
-            prefs.edit().putLong(KEY_SEEN, exits.last().timestamp).apply()
+            prefs.edit { putLong(KEY_SEEN, exits.last().timestamp) }
         } catch (e: Exception) {
             log.i("why the app stopped last time: unavailable (${e.javaClass.simpleName}: ${e.message})", TAG)
         }

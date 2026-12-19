@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.widget.FrameLayout
+import androidx.core.graphics.createBitmap
 
 /**
  * Shows one app's virtual display live inside the panel.
@@ -175,7 +176,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         val tv = texture ?: return true
         if (!sawFrame || !tv.isAvailable) return false
         return try {
-            val b = probe ?: Bitmap.createBitmap(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H, Bitmap.Config.ARGB_8888).also { probe = it }
+            val b = probe ?: createBitmap(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H).also { probe = it }
             val px = probePixels ?: IntArray(PanelPicture.SAMPLE_W * PanelPicture.SAMPLE_H).also { probePixels = it }
             tv.getBitmap(b)
             b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)

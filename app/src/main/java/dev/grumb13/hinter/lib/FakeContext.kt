@@ -1,11 +1,11 @@
 package dev.grumb13.hinter.lib
 
 import android.annotation.SuppressLint
-import android.annotation.TargetApi
 import android.content.AttributionSource
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import androidx.annotation.RequiresApi
 
 class FakeContext private constructor(base: Context) : ContextWrapper(base) {
 
@@ -46,7 +46,7 @@ class FakeContext private constructor(base: Context) : ContextWrapper(base) {
         return "com.android.shell"
     }
 
-    @TargetApi(Build.VERSION_CODES.S)
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun getAttributionSource(): AttributionSource {
         val builder = AttributionSource.Builder(android.os.Process.SHELL_UID)
         builder.setPackageName("com.android.shell")
