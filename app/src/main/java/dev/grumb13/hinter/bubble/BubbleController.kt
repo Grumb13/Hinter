@@ -251,7 +251,10 @@ class BubbleController(
         shellOrNull = ::shellOrNull,
         anyAwake = { awakeManager.anyAwake() },
         isAwake = { prefs.isAwake(it) },
-        onDisplayRemovedForAwake = { awakeManager.onDisplayRemoved(it) },
+        onDisplayRemovedForAwake = {
+            awakeManager.onDisplayRemoved(it)
+            forgetDisplay(it)
+        },
         onPhoneScreenOff = { what, states ->
             dismissActiveDialog()
             main.removeCallbacks(ringTick)
@@ -606,6 +609,11 @@ class BubbleController(
         pickerOpen = false
         // The displays died with the root process: nothing to cancel on.
         touchInjector.resetGesture()
+        // Every display died with the root process; no removal event comes for them.
+        bottomBarCheckedAt.clear()
+        bottomBarHiddenLogged.clear()
+        powerKeyBarDisplays.clear()
+        barHideFailLogged.clear()
         // 1.7.0: no game in the panel any more - the window must not keep 60 Hz/Steady.
         refreshPlayingLimits()
         refreshPanelPower()
@@ -2563,6 +2571,14 @@ class BubbleController(
 
     /** Displays whose failed bar hide was logged already (main thread), so a sweep never floods the log. */
     private val barHideFailLogged = HashSet<Int>()
+
+    /** 1.7.0: display [id] is gone (ids only grow): drop what the bar checks kept for it. */
+    private fun forgetDisplay(id: Int) {
+        bottomBarCheckedAt.remove(id)
+        bottomBarHiddenLogged.remove(id)
+        powerKeyBarDisplays.remove(id)
+        barHideFailLogged.remove(id)
+    }
 
     /** Hides transient bars on display [id] on [shellIo]; logs when [why] is set, or the first failure per display. */
     private fun hideTransientBarsOn(id: Int, key: String, why: String?) {
