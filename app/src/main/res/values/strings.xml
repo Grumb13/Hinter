@@ -258,8 +258,8 @@
     <string name="look_color_close_desc">Close (×) action on the right of the bottom bar.</string>
     <string name="look_color_live">Full speed</string>
     <string name="look_color_live_desc">Ring and handle stripe when an app runs at full speed.</string>
-    <string name="look_color_capped">30 fps cap</string>
-    <string name="look_color_capped_desc">Ring and handle stripe while limited to 30 fps.</string>
+    <string name="look_color_capped">Frame-rate limit</string>
+    <string name="look_color_capped_desc">Ring and handle stripe while a frame-rate limit holds the app.</string>
     <string name="look_color_asleep">Asleep</string>
     <string name="look_color_asleep_desc">Dashed ring when an app display is asleep.</string>
     <string name="look_color_stalled">Stalled</string>
@@ -290,7 +290,7 @@
     <string name="look_one">One stripe</string>
     <string name="look_dots">Dots</string>
     <string name="look_fps_display">FPS text</string>
-    <string name="look_fps_display_desc">Show the FPS number under sidebar icons. This does not change the separate 30 fps cap.</string>
+    <string name="look_fps_display_desc">Show the FPS number under sidebar icons. This does not change the frame-rate limits in Settings.</string>
     <string name="look_fps_ring">Ring follows FPS</string>
     <string name="look_fps_ring_desc">Fill the ring in proportion to the frame rate.</string>
     <string name="look_app_names">App names</string>

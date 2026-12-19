@@ -46,7 +46,7 @@ Hinter lets you tuck full Android apps and games into a sleek edge sidebar power
 
 1. Install and start **[Shizuku](https://shizuku.rikka.app/)**.
 2. Download the latest `Hinter-v*.apk` from **[GitHub Releases](https://github.com/Grumb13/Hinter/releases)**. Each release also lists a `.sha256` checksum.
-3. Open **Hinter**, grant Shizuku + overlay permissions, and tap the round power button on the Status screen.
+3. Open **Hinter** and allow it in Shizuku. The bubble then switches on by itself (Hinter grants its own overlay permission through Shizuku); the round power button on the Status screen turns it off and on.
 4. Swipe inward from the edge handle to add your first app.
 
 *Tip: You can track automatic updates from GitHub Releases using **[Obtainium](https://github.com/ImranR98/Obtainium)** or **ShizuStore**.*
