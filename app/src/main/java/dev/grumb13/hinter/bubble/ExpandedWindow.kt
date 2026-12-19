@@ -877,9 +877,11 @@ class ExpandedWindow(
         val maxW = (rootW - 2 * margin).coerceAtLeast(ctx.dp(200))
         val w = if (anchor == null) manageBar.width.coerceIn(ctx.dp(272), ctx.dp(340)).coerceAtMost(maxW)
         else minOf(ctx.dp(288), (rootW - sideBarW - 3 * margin).coerceAtLeast(ctx.dp(200)))
+        // 1.7.0: never taller than the screen between the bars; the rows scroll inside.
+        val maxH = (rootH - insetTop - insetBottom - 2 * margin).coerceAtLeast(ctx.dp(160))
         appMenu.measure(
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(rootH, View.MeasureSpec.AT_MOST)
+            View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
         )
         val h = appMenu.measuredHeight
         var left: Int
@@ -900,7 +902,7 @@ class ExpandedWindow(
         }
         left = left.coerceIn(margin, (rootW - w - margin).coerceAtLeast(margin))
         top = top.coerceIn(insetTop + margin, (rootH - insetBottom - h - margin).coerceAtLeast(insetTop + margin))
-        appMenu.layoutParams = FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT).apply {
+        appMenu.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.LEFT).apply {
             leftMargin = left
             topMargin = top
         }
@@ -2774,9 +2776,6 @@ class ExpandedWindow(
             cornerRadiusPx = if (morphSpring == null && morphCalm == null && !zooming) cardRadius else card.radius,
             showTip = selected != null && morphCalm == null && morphSpring == null
         )
-        val freePillStart = if (alignRight) leftLimit + side else leftLimit + sideBarW + panelGap
-        val freePillEnd = if (alignRight) rightLimit - sideBarW - panelGap else rightLimit - side
-        val maxPillWidth = maxOf(1, freePillEnd - freePillStart)
         // Narrow phones (< 399 dp): the wider columns give up their extra width first; below
         // 48 dp per column the dock scrolls rather than shrinking its touch targets.
         val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, awakeSwitch, screenshotBtn, appBtn, closeBtn)
@@ -2793,6 +2792,21 @@ class ExpandedWindow(
                 else -> dockColW
             }
         }
+        // 1.7.0: the bar stays beside the sidebar's column, except when it does not fit
+        // there (a 360 dp phone, a large display or text size: Close was cut off) and the
+        // column stands higher or lower than the bar - then it may use the whole width.
+        val pillTop = cardTop + cardH + pillGap
+        val columnBottom = rowTop + rowH - sideFlare.toInt() + gearGap + gearSize
+        val clearOfColumn = pillTop >= columnBottom + ctx.dp(4) || pillTop + barH <= rowTop - ctx.dp(4)
+        val narrowW = rightLimit - leftLimit - side - sideBarW - panelGap
+        // The least the bar needs: every column at the 48 dp floor and DockFit's tight padding.
+        val leastW = visibleCols.sumOf { col ->
+            minOf(ctx.dp(48), if (col == awakeSwitch) ctx.dp(50) else if (col == closeBtn) dockCloseColW else dockColW)
+        } + dividerSpace + itemsPad + 2 * ctx.dp(2)
+        val wide = hasPill && clearOfColumn && leastW > narrowW
+        val freePillStart = if (alignRight || wide) leftLimit + side else leftLimit + sideBarW + panelGap
+        val freePillEnd = if (alignRight && !wide) rightLimit - sideBarW - panelGap else rightLimit - side
+        val maxPillWidth = maxOf(1, freePillEnd - freePillStart)
         val availForCols = (maxPillWidth - hPad - dividerSpace).coerceAtLeast(1)
         val scaleCol = if (naturalColsW > availForCols) availForCols.toFloat() / naturalColsW else 1f
         // Columns never go below the 48 dp touch-target size: when they still do not

@@ -9,7 +9,9 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import dev.grumb13.hinter.R
 
@@ -82,6 +84,18 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     private var look = LookSettings()
     private val bg = GradientDrawable()
 
+    // 1.7.0: the rows scroll under the header when the card is taller than the screen
+    // (a small phone with a game: Sound when hidden lay below the screen edge). Kept
+    // across bind(), so a choice in a lower row does not jump back to the top.
+    private val body = LinearLayout(ctx).apply { orientation = VERTICAL }
+    private val scroll = ScrollView(ctx).apply {
+        isVerticalScrollBarEnabled = false
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(ctx.dp(16))
+        overScrollMode = OVER_SCROLL_NEVER
+        addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+    }
+
     init {
         orientation = VERTICAL
         val p = ctx.dp(12)
@@ -99,23 +113,25 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         bg.setStroke(ctx.dp(1), withAlpha(palette.text, 0x26))
         removeAllViews()
         addView(header(state))
-        state.panelSize?.let { size -> addView(sizeRow(state.pkg, size)) }
-        state.landscape?.let { addView(orientationRow(state, it)) }
+        body.removeAllViews()
+        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        state.panelSize?.let { size -> body.addView(sizeRow(state.pkg, size)) }
+        state.landscape?.let { body.addView(orientationRow(state, it)) }
         listOf(
             FpsPolicy.Kind.HIDDEN to R.string.app_menu_hidden,
             FpsPolicy.Kind.PLAYING to R.string.app_menu_playing,
             FpsPolicy.Kind.SCREEN_OFF to R.string.app_menu_screen_off,
             FpsPolicy.Kind.HOT to R.string.app_menu_hot
         ).forEach { (kind, title) ->
-            addView(fpsRow(state, kind, ctx.getString(title)))
+            body.addView(fpsRow(state, kind, ctx.getString(title)))
         }
-        if (state.showScale) addView(scaleRow(state))
+        if (state.showScale) body.addView(scaleRow(state))
         listOf(
             AppToggle.SIXTY to Triple(R.string.app_menu_sixty, R.string.app_menu_on, R.string.app_menu_off),
             AppToggle.STEADY to Triple(R.string.app_menu_steady, R.string.app_menu_on, R.string.app_menu_off),
             AppToggle.MUTE to Triple(R.string.app_menu_sound, R.string.app_menu_mute, R.string.app_menu_sound_on)
         ).forEach { (t, labels) ->
-            state.toggles[t]?.let { addView(toggleRow(state.pkg, t, it, labels)) }
+            state.toggles[t]?.let { body.addView(toggleRow(state.pkg, t, it, labels)) }
         }
     }
 
