@@ -41,6 +41,8 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     private var turnOffDialog: androidx.appcompat.app.AlertDialog? = null
     /** 1.6.7: the setup rows while everything is ready are folded into one line until tapped. */
     private var setupOpen = false
+    /** 1.7.0: the phone tips are folded into one line until tapped. */
+    private var tipsOpen = false
     /** 1.6.9: what the "In the bubble now" rows show; equal = not rebuilt. */
     private var runningShown: List<List<Any?>>? = null
     /** 1.6.9: the bubble calls this after each ring look (every 10 s), while this tab is on screen. */
@@ -96,6 +98,26 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         view.findViewById<View>(R.id.setupSummary).setOnClickListener {
             setupOpen = !setupOpen
             refresh()
+        }
+        view.findViewById<View>(R.id.tipsSummary).setOnClickListener {
+            tipsOpen = !tipsOpen
+            renderTips(view)
+        }
+        renderTips(view)
+    }
+
+    /** 1.7.0: "Tips for Samsung phones" (or "your phone"): the maker's tips, then the ones for every phone. */
+    private fun renderTips(root: View) {
+        val brand = PhoneTips.brandOf(android.os.Build.MANUFACTURER)
+        val title = if (brand != null) getString(R.string.tips_title_brand, brand.label) else getString(R.string.tips_title)
+        root.findViewById<TextView>(R.id.tipsTitle).text = title
+        root.findViewById<TextView>(R.id.tipsChevron).text = if (tipsOpen) "\u25B4" else "\u25BE"
+        root.findViewById<View>(R.id.tipsSummary).contentDescription =
+            getString(if (tipsOpen) R.string.tips_hide else R.string.tips_show, title)
+        root.findViewById<TextView>(R.id.tipsBody).apply {
+            text = PhoneTips.tips(brand).joinToString("\n") { "\u2022 " + getString(it) } +
+                "\n\n" + getString(R.string.tips_names_differ)
+            visibility = if (tipsOpen) View.VISIBLE else View.GONE
         }
     }
 
