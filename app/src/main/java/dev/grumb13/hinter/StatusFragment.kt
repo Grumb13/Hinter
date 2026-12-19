@@ -48,6 +48,20 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     /** 1.6.9: the bubble calls this after each ring look (every 10 s), while this tab is on screen. */
     private val statusListener: () -> Unit = { if (isResumed && view != null) refresh() }
 
+    // 1.7.0: a turned phone, a fold or a new text size recreates the screen: what was
+    // folded open stays open.
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setupOpen = savedInstanceState?.getBoolean(KEY_SETUP_OPEN) ?: setupOpen
+        tipsOpen = savedInstanceState?.getBoolean(KEY_TIPS_OPEN) ?: tipsOpen
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_SETUP_OPEN, setupOpen)
+        outState.putBoolean(KEY_TIPS_OPEN, tipsOpen)
+    }
+
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
         if (result == PackageManager.PERMISSION_GRANTED) main.post {
             if (!isAdded || view == null) return@post
@@ -447,5 +461,10 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         requireContext().packageManager.getPackageInfo(requireContext().packageName, 0).versionName ?: "?"
     } catch (_: Exception) {
         "?"
+    }
+
+    private companion object {
+        const val KEY_SETUP_OPEN = "setupOpen"
+        const val KEY_TIPS_OPEN = "tipsOpen"
     }
 }

@@ -73,6 +73,17 @@ class AppearanceFragment : Fragment() {
     private var previewHighlight: ColorKey? = null
     // 1.6.7: the colour rows fold into one line; open stays open across rebuilds.
     private var colorsOpen = false
+
+    // 1.7.0: the colours stay folded open across a recreation (turn, fold, text size).
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        colorsOpen = savedInstanceState?.getBoolean(KEY_COLORS_OPEN) ?: colorsOpen
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_COLORS_OPEN, colorsOpen)
+    }
     // 1.6.7: Sidebar placement (moved from Settings). Stored in Prefs, not in the look,
     // and the handle drag changes the height, so the rows refresh on every tab entry.
     private var sidebarEdgeRow: PickRow? = null
@@ -1255,6 +1266,7 @@ class AppearanceFragment : Fragment() {
     }
 
     companion object {
+        private const val KEY_COLORS_OPEN = "colorsOpen"
         private val OVERLAY_COLOR_KEYS = listOf(
             ColorKey.FRAME, ColorKey.BAR, ColorKey.ACCENT, ColorKey.TILE, ColorKey.TEXT, ColorKey.CLOSE
         )
