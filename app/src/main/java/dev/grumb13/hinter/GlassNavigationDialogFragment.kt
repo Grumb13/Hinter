@@ -120,16 +120,15 @@ internal class GlassNavigationDialogFragment : DialogFragment() {
     private fun bindSelectionListener(navigation: BottomNavigationView) {
         navigation.setOnItemSelectedListener { item ->
             if (suppressSelectionCallback) return@setOnItemSelectedListener true
+            // 1.7.0: ignore the item already marked selected (re-taps and a late callback
+            // from the navigation view must never re-enter the host with an older tab).
+            if (item.itemId == selectedMenuItemId) return@setOnItemSelectedListener true
             val handled = onDestinationSelected?.invoke(item.itemId) ?: false
             if (handled) selectedMenuItemId = item.itemId
             handled
         }
-        // Reconcile if BottomNavigationView ever disagrees with the host fragment.
-        navigation.setOnItemReselectedListener { item ->
-            if (suppressSelectionCallback) return@setOnItemReselectedListener
-            val handled = onDestinationSelected?.invoke(item.itemId) ?: false
-            if (handled) selectedMenuItemId = item.itemId
-        }
+        // A tap on the already-selected tab is a no-op: the host is already there.
+        navigation.setOnItemReselectedListener { }
     }
 
     private fun navigationView(): BottomNavigationView? =

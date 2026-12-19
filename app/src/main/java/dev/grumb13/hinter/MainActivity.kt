@@ -20,6 +20,19 @@ class MainActivity : AppCompatActivity() {
     private var displayedDestination: MainDestination? = null
     private var autostartFinish: Runnable? = null
     private var pendingDestination: MainDestination? = null
+    /** 1.7.0: applies a dock tap just after the navigation view finishes its own click. */
+    private val applySelectedDestination = Runnable {
+        if (isFinishing || isDestroyed) return@Runnable
+        if (supportFragmentManager.isStateSaved) {
+            pendingDestination = selectedDestination
+            return@Runnable
+        }
+        val destination = pendingDestination ?: selectedDestination
+        pendingDestination = null
+        selectedDestination = destination
+        showDestination(destination)
+        syncDockSelection(destination)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,17 +76,31 @@ class MainActivity : AppCompatActivity() {
         dock.setOnDestinationSelectedListener { menuId ->
             val destination = MainDestination.fromMenuId(menuId)
                 ?: return@setOnDestinationSelectedListener false
-            if (supportFragmentManager.isStateSaved) {
-                // The state is saved: remember the tap and apply it in onResumeFragments.
-                // The dock still marks the item as selected.
-                pendingDestination = destination
-                return@setOnDestinationSelectedListener true
-            }
-            selectedDestination = destination
-            showDestination(destination)
+            selectDestination(destination)
             true
         }
         dock.setSelectedMenuItem(selectedDestination.menuId)
+    }
+
+    /**
+     * 1.7.0: one way in for every destination change. A dock tap is queued onto the main
+     * loop instead of running FragmentManager from inside BottomNavigationView's own
+     * click callback (re-entering it there could flash another tab's screen first);
+     * several fast taps collapse into the last one.
+     */
+    private fun selectDestination(destination: MainDestination) {
+        selectedDestination = destination
+        if (supportFragmentManager.isStateSaved) {
+            pendingDestination = destination
+            return
+        }
+        main.removeCallbacks(applySelectedDestination)
+        main.post(applySelectedDestination)
+    }
+
+    private fun syncDockSelection(destination: MainDestination) {
+        (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG) as? GlassNavigationDialogFragment)
+            ?.setSelectedMenuItem(destination.menuId)
     }
 
     override fun onResume() {
@@ -112,14 +139,14 @@ class MainActivity : AppCompatActivity() {
             pendingDestination = null
             selectedDestination = it
             showDestination(it)
-            (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG) as? GlassNavigationDialogFragment)
-                ?.setSelectedMenuItem(it.menuId)
+            syncDockSelection(it)
         }
     }
 
     override fun onDestroy() {
         autostartFinish?.let { main.removeCallbacks(it) }
         autostartFinish = null
+        main.removeCallbacks(applySelectedDestination)
         super.onDestroy()
     }
 
@@ -131,14 +158,8 @@ class MainActivity : AppCompatActivity() {
             ?.let(MainDestination::fromMenuId)
         if (requested != null) {
             this.intent = Intent(intent).apply { removeExtra(EXTRA_DESTINATION) }
-            if (supportFragmentManager.isStateSaved) {
-                pendingDestination = requested
-            } else {
-                selectedDestination = requested
-                showDestination(requested)
-            }
-            (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG) as? GlassNavigationDialogFragment)
-                ?.setSelectedMenuItem(requested.menuId)
+            selectDestination(requested)
+            syncDockSelection(requested)
         }
     }
 
@@ -153,14 +174,8 @@ class MainActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_3 -> MainDestination.SETTINGS
             else -> null
         } ?: return super.onKeyShortcut(keyCode, event)
-        if (supportFragmentManager.isStateSaved) {
-            pendingDestination = destination
-        } else {
-            selectedDestination = destination
-            showDestination(destination)
-        }
-        (supportFragmentManager.findFragmentByTag(NAVIGATION_DOCK_TAG) as? GlassNavigationDialogFragment)
-            ?.setSelectedMenuItem(destination.menuId)
+        selectDestination(destination)
+        syncDockSelection(destination)
         return true
     }
 
