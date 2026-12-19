@@ -2183,6 +2183,10 @@ class ExpandedWindow(
     fun revealCard() {
         if (!isShowing || hiding) return
         dropContentTransition()
+        // showApp saw the faded card and queued growFromRow's open-out-of-the-row;
+        // this reveal replaces it (or the card opened a second time once the app
+        // drew), so it also lifts a cover the way that wait would have.
+        cancelAppWait()
         cancelMorph()
         listOf(card, bubbleFrame, manageBar).forEach { it.animate().cancel() }
         card.alpha = 0f; bubbleFrame.alpha = 0f; manageBar.alpha = 0f
@@ -2196,6 +2200,7 @@ class ExpandedWindow(
         whenCardLaidOut { box ->
             if (current !== t) return@whenCardLaidOut
             if (box == null) {
+                uncover()
                 t.end(true)
                 return@whenCardLaidOut
             }
@@ -2204,6 +2209,7 @@ class ExpandedWindow(
             round(cardRadius)
             afterFirstFrame(REVEAL_WAIT_MS) {
                 if (current !== t) return@afterFirstFrame
+                uncover()
                 morph(from, CardTransform.IDENTITY, null, REVEAL_MS,
                     frame = { p ->
                         card.alpha = p
