@@ -27,6 +27,7 @@ import dev.grumb13.hinter.Prefs
 import dev.grumb13.hinter.R
 import dev.grumb13.hinter.bubble.BubbleController
 import dev.grumb13.hinter.lib.CrashLog
+import dev.grumb13.hinter.lib.DeviceCheck
 import dev.grumb13.hinter.lib.Logging
 import dev.grumb13.hinter.lib.MediaCore
 import rikka.shizuku.Shizuku
@@ -164,6 +165,7 @@ class ExtendService : Service(), BubbleController.Host {
                 serviceIo.execute {
                     if (destroyed) return@execute
                     registerWithWatchdog()
+                    logDevice()
                     releaseOrphanedDisplays()
                     grantOwnPerms()
                     main.post {
@@ -230,6 +232,16 @@ class ExtendService : Service(), BubbleController.Host {
             "registering failed: ${e.javaClass.simpleName}: ${e.message}"
         }
         if (!report.isNullOrBlank()) logging.i("RootService watchdog: $report", "ExtendService")
+    }
+
+    /** 1.7.0: what this phone offers Hinter, once per connect ([DeviceCheck]). Helper thread. */
+    private fun logDevice() {
+        val line = try {
+            DeviceCheck.line(this) { cmd -> svc?.executeCommand(cmd) }
+        } catch (e: Exception) {
+            "check failed: ${e.javaClass.simpleName}: ${e.message}"
+        }
+        logging.i(line, "Device")
     }
 
     /**

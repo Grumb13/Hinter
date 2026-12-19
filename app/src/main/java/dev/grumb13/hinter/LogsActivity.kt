@@ -22,6 +22,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.grumb13.hinter.adapters.LogAdapter
+import dev.grumb13.hinter.lib.DeviceCheck
 import dev.grumb13.hinter.lib.LogExport
 import dev.grumb13.hinter.lib.Logging
 import java.text.SimpleDateFormat
@@ -64,6 +65,8 @@ class LogsActivity : AppCompatActivity() {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(now)
         return "Hinter ${info.versionName} (${info.longVersionCode}), " +
             "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
+            // 1.7.0: the exact build and how Shizuku runs, for reports from phones not tested here.
+            "Build ${Build.DISPLAY}, security patch ${Build.VERSION.SECURITY_PATCH}, ${DeviceCheck.shizukuUser()}\n" +
             "Exported $stamp: last $days day(s), $lines lines, oldest first"
     }
 
