@@ -974,6 +974,19 @@ class BubbleController(
         }
     }
 
+    /** 1.7.0: hidden apps that draw clearly above their limit ([refreshRings] feeds it). Main thread. */
+    private val limitWatch = LimitWatch()
+
+    /** 1.7.0: [pkg] draws clearly above its limit - check it on shellIo ([HiddenFpsLimiter.verify]). */
+    private fun checkFpsLimit(pkg: String, measured: Double) {
+        val uid = try {
+            ctx.packageManager.getApplicationInfo(pkg, 0).uid
+        } catch (_: Exception) {
+            null
+        }
+        runShell { fpsLimiter.verify(pkg, measured, uid)?.let { log(it) } }
+    }
+
     /** 1.6.5: every app in the bubble gets the limit that applies now (settings, screen or heat changed). */
     private fun reapplyFpsLimits() {
         if (isShutDown || !running) return
@@ -2061,6 +2074,10 @@ class BubbleController(
                 displayMonitor.watchStall(s, id, state, rate, now)
                 sampled[s.pkg] = readerFps
                 statusSampled[s.pkg] = if (shown) rate?.first else readerFps
+                // 1.7.0: a hidden app clearly above the limit Hinter set (Samsung, 18/12).
+                if (!shown && state == Display.STATE_ON &&
+                    limitWatch.onSample(s.pkg, readerFps, reader?.lastWindowMs ?: 0L, fpsLimiter.limitOf(s.pkg), now)
+                ) readerFps?.let { checkFpsLimit(s.pkg, it) }
             }
             val hz = info?.refreshRate ?: 60f
             s.pkg to SidebarRing.of(
@@ -2070,6 +2087,7 @@ class BubbleController(
         if (sampleFps) {
             lastFps = sampled
             statusFps = statusSampled
+            limitWatch.retain(sampled.keys)
         }
         if (expanded.isShowing) {
             expanded.setRings(rings)

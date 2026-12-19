@@ -18,10 +18,13 @@ class HiddenFpsLimiterTest {
     ) {
         val modes = HashMap<String, String>()
         val commands = ArrayList<String>()
+        var notSupported: Set<String> = emptySet()
+        var sfDump: String? = null
 
         fun run(cmd: String): String? {
             if (!connected) return null
             commands += cmd
+            if (cmd.startsWith("/system/bin/dumpsys")) return sfDump
             val parts = cmd.split(' ')
             val pkg = parts.last()
             return when (parts[2]) {
@@ -29,7 +32,8 @@ class HiddenFpsLimiterTest {
                     ?: "Package $pkg is not of game type, to use the game mode commands, it must specify game category in the manifest as android:appCategory=\"game\""
                 "set" -> if (setReturnsNull) null else setResponse
                     ?: "Set custom mode intervention config for user `0` in game `$pkg` as: `downscaling-ratio: null;fps-override: 30`"
-                "mode" -> modeResponse ?: "Set game mode to `STANDARD` for user `0` in game `$pkg`"
+                "mode" -> if (parts[3] in notSupported) "Game mode: ${parts[3]} not supported by $pkg"
+                    else modeResponse ?: "Set game mode to `STANDARD` for user `0` in game `$pkg`"
                 "reset" -> resetResponse ?: ""
                 else -> ""
             }
@@ -238,4 +242,71 @@ class HiddenFpsLimiterTest {
         assertEquals(1, loadCalls)
     }
 
+    // ---- 1.7.0: the limit is checked when a hidden game draws above it ----
+
+    private val sfSample = """
+        |    layerHistory={size=98, active=1}
+        |	GameFrameRateOverrides=
+        |		(uid, gameModeOverride, gameDefaultOverride)={10241, 30 0} {10250, 15 0}
+        |FrameRateOverrides=none
+        |Pacesetter Display 4619827259835644672
+        |    renderRate=60.00 Hz
+        |    enableFrameRateOverride=true
+        |""".trimMargin()
+
+    @Test
+    fun verify_modeChangedBehindOurBack_setsTheLimitAgain() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game")
+        sh.modes["com.game"] = "performance" // Samsung's game service switched it
+        sh.commands.clear()
+        val line = l.verify("com.game", 47.3, 10241)!!
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/cmd game set --fps 30 com.game"), sh.commands)
+        assertTrue(line, line.contains("the game mode had become performance"))
+        assertTrue(line, line.contains("47.3 fps against 30"))
+    }
+
+    @Test
+    fun verify_stillCustom_explainsOnceWithSurfaceFlinger() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard"; sfDump = sfSample }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game")
+        sh.modes["com.game"] = "custom"
+        val line = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(line, line.contains("not held"))
+        assertTrue(line, line.contains("override for uid 10241: 30 fps"))
+        assertNull(l.verify("com.game", 40.0, 10241))
+        // Still custom: the limit is not set again (only the first cap set it).
+        assertEquals(1, sh.commands.count { it.contains("set --fps") })
+    }
+
+    @Test
+    fun verify_notCappedByUs_doesNothing() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        assertNull(limiter(sh, HashMap()).verify("com.game", 50.0, 1))
+        assertTrue(sh.commands.isEmpty())
+    }
+
+    @Test
+    fun uncap_modeNotSupportedAnyMore_fallsBackToStandard() {
+        val sh = FakeShell().apply { notSupported = setOf("performance") }
+        val store = hashMapOf("com.game" to "performance")
+        limiter(sh, store).uncap("com.game")
+        assertTrue(sh.commands.contains("/system/bin/cmd game mode standard com.game"))
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
+    fun sfSummary_readsTheOverrideForTheUid() {
+        assertEquals(
+            "override for uid 10250: 15 fps (game default 0), frame-rate override enabled: true, render rate 60.00 Hz",
+            HiddenFpsLimiter.sfSummary(sfSample, 10250)
+        )
+        assertTrue(HiddenFpsLimiter.sfSummary(sfSample, 1).startsWith("no override for uid 1"))
+        assertEquals("no Game Mode override table (format not recognised)", HiddenFpsLimiter.sfSummary("nothing", 1))
+        assertEquals("not read", HiddenFpsLimiter.sfSummary(null, 1))
+        assertTrue(HiddenFpsLimiter.isNotSupported("Game mode: performance not supported by com.habby.souls"))
+        assertFalse(HiddenFpsLimiter.isNotSupported("Set game mode to `STANDARD`"))
+    }
 }

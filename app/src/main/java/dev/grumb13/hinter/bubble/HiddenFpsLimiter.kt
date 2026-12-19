@@ -116,12 +116,44 @@ class HiddenFpsLimiter(
         log("fps limit $fps for $pkg ($why; game mode was $mode): ${oneLine(r)}")
     }
 
+    // 1.7.0: apps whose "limit not held" was explained this run (logged once each).
+    private val explained = HashSet<String>()
+
+    /**
+     * 1.7.0: [pkg] drew [measured] fps while hidden, clearly above the limit this app
+     * set ([LimitWatch]). When its game mode is no longer custom (Samsung's game service
+     * switched it, S25 Ultra log 18/12), the limit is set again. When it still is, the
+     * limit is in place but not kept: what SurfaceFlinger holds for [uid] is logged once.
+     * Returns the log line, or null when there is nothing to say.
+     */
+    fun verify(pkg: String, measured: Double, uid: Int?): String? = synchronized(opLock) {
+        val fps = fpsNow[pkg] ?: return null
+        if (!isCapped(pkg)) return null
+        val drew = String.format(java.util.Locale.ROOT, "%.1f", measured)
+        val modes = shell("$CMD list-modes $pkg") ?: return "fps limit for $pkg not checked: no connection to Shizuku"
+        val mode = currentMode(modes)
+        if (mode != null && mode != CUSTOM) {
+            val r = shell("$CMD set --fps $fps $pkg")
+            return if (isSetFailed(r)) "fps limit for $pkg: drew $drew fps against $fps and the game mode had become $mode; setting it again failed: ${oneLine(r)}"
+            else "fps limit for $pkg: drew $drew fps against $fps - the game mode had become $mode (not by Hinter), so the limit is set again"
+        }
+        if (!explained.add(pkg)) return null
+        val sf = if (uid != null) shell("/system/bin/dumpsys SurfaceFlinger --scheduler") else null
+        "fps limit for $pkg not held: drew $drew fps against $fps with the game mode ${mode ?: "unknown"}; SurfaceFlinger: ${sfSummary(sf, uid)}"
+    }
+
     /** Puts [pkg]'s previous game mode back; does nothing when this app never capped it. */
     fun uncap(pkg: String) = synchronized(opLock) {
         val current = state()
         val prev = current[pkg] ?: return
-        val mode = restoreModeFor(prev)
-        val r1 = shell("$CMD mode $mode $pkg")
+        var mode = restoreModeFor(prev)
+        var r1 = shell("$CMD mode $mode $pkg")
+        // 1.7.0: Samsung answered "Game mode: performance not supported by …" (18/12);
+        // standard is always there.
+        if (mode != "standard" && isNotSupported(r1)) {
+            mode = "standard"
+            r1 = shell("$CMD mode $mode $pkg")
+        }
         if (isSetFailed(r1)) {
             // Kept in the list: retried on the next start or uncapAll.
             log("fps limit for $pkg not removed: ${if (r1 == null) "no connection to Shizuku" else oneLine(r1)}")
@@ -154,6 +186,34 @@ class HiddenFpsLimiter(
         /** The current game mode from `cmd game list-modes <pkg>`, or null. */
         fun currentMode(listModes: String?): String? =
             listModes?.let { CURRENT_MODE.find(it)?.groupValues?.get(1) }
+
+        /** `cmd game mode` refused a mode the game does not offer (now). */
+        fun isNotSupported(output: String?): Boolean = output?.contains("not supported", ignoreCase = true) == true
+
+        private val GAME_OVERRIDES = Regex("\\(uid, gameModeOverride, gameDefaultOverride\\)=([^\\n]*)")
+        private val OVERRIDE_ENTRY = Regex("\\{(\\d+), ([\\d.]+) ([\\d.]+)\\}")
+        private val OVERRIDE_ENABLED = Regex("enableFrameRateOverride=(\\w+)")
+        private val RENDER_RATE = Regex("renderRate=([\\d.]+ Hz)")
+
+        /**
+         * 1.7.0: what `dumpsys SurfaceFlinger --scheduler` holds for [uid], in one line:
+         * its Game Mode override (the limit as SurfaceFlinger applies it), whether frame-rate
+         * overrides are enabled on the displays, and the render rates. Format seen on the
+         * Android 17 emulator: `(uid, gameModeOverride, gameDefaultOverride)={10241, 30 0}`.
+         */
+        fun sfSummary(dump: String?, uid: Int?): String {
+            if (dump == null || uid == null) return "not read"
+            val line = GAME_OVERRIDES.find(dump)?.groupValues?.get(1)
+                ?: return "no Game Mode override table (format not recognised)"
+            val entry = OVERRIDE_ENTRY.findAll(line).firstOrNull { it.groupValues[1] == uid.toString() }
+            val override = if (entry == null) "no override for uid $uid"
+            else "override for uid $uid: ${entry.groupValues[2]} fps (game default ${entry.groupValues[3]})"
+            val enabled = OVERRIDE_ENABLED.findAll(dump).map { it.groupValues[1] }.toList().distinct()
+            val rates = RENDER_RATE.findAll(dump).map { it.groupValues[1] }.toList().distinct()
+            return override +
+                ", frame-rate override enabled: ${enabled.joinToString("/").ifEmpty { "?" }}" +
+                ", render rate ${rates.joinToString("/").ifEmpty { "?" }}"
+        }
 
         /** `cmd game` refuses packages without android:appCategory="game". */
         fun isNotGame(output: String): Boolean = output.contains("is not of game type")
