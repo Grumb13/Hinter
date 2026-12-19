@@ -421,7 +421,7 @@ class BubbleController(
     /** Shows the collapsed bubble. Idempotent: runs on every root-service connect. */
     fun start() {
         lastScreen = screenKey()
-        lastMeasure = measureKey()
+        builtMeasure = measureKey()
         if (isShutDown) {
             // A controller of a stopped service must never come back: its bubble
             // would be a stale second bubble (where it was last dropped).
@@ -648,9 +648,12 @@ class BubbleController(
 
     /** 1.7.0: the phone screen's size (short x long side) and density at the last look. */
     private var lastScreen: String? = null
-    /** 1.7.0: the density and text size the windows were measured in (see [rebuildWindows]). */
-    private var lastMeasure: String? = null
+    // 1.7.0: the density/text size the sidebar and panel were made with; set only once
+    // they really are (a give-up no longer makes the next change look like no change).
+    private var builtMeasure: String? = null
     private var rebuildTries = 0
+    private var rebuildWhy = ""
+    private val rebuildRetry = Runnable { rebuildWindows(rebuildWhy) }
 
     private fun measureKey(): String =
         "${ctx.resources.displayMetrics.densityDpi} dpi, text ${ctx.resources.configuration.fontScale}x"
@@ -673,8 +676,7 @@ class BubbleController(
         }
         applyLook(say = false)
         val measure = measureKey()
-        val measuredIn = lastMeasure
-        lastMeasure = measure
+        val measuredIn = builtMeasure
         if (measuredIn != null && measuredIn != measure && !isShutDown) {
             rebuildTries = 0
             rebuildWindows("$measuredIn -> $measure")
@@ -694,15 +696,20 @@ class BubbleController(
      */
     private fun rebuildWindows(why: String) {
         if (isShutDown) return
+        main.removeCallbacks(rebuildRetry)
         if (expanded.isShowing || fullScreenHandoff.isBusy || pendingAddPkg != null) {
-            if (expanded.isShowing && !expanded.isHiding && !fullScreenHandoff.isBusy) collapse()
+            // Closed once; a panel opened again meanwhile is left alone.
+            if (rebuildTries == 0 && expanded.isShowing && !expanded.isHiding && !fullScreenHandoff.isBusy) collapse()
             if (++rebuildTries <= REBUILD_TRIES) {
-                main.postDelayed({ rebuildWindows(why) }, REBUILD_RETRY_MS)
+                rebuildWhy = why
+                main.postDelayed(rebuildRetry, REBUILD_RETRY_MS)
             } else {
-                log("sidebar and panel not made again for the new screen ($why): the panel stayed busy")
+                log("sidebar and panel not made again for the new screen ($why): the panel stayed busy - trying again when the sidebar opens")
             }
             return
         }
+        rebuildTries = 0
+        builtMeasure = measureKey()
         handle.hide()
         expanded.hideNow()
         handle = newHandle()
@@ -727,6 +734,11 @@ class BubbleController(
             // handle is back) and open from it, instead of ignoring the swipe.
             expanded.finishHide()
             if (expanded.isShowing) return true
+        }
+        // 1.7.0: a rebuild that gave up (the panel stayed busy) is done now, at a calm moment.
+        if (builtMeasure != null && builtMeasure != measureKey() && !fullScreenHandoff.isBusy && pendingAddPkg == null) {
+            rebuildTries = 0
+            rebuildWindows("$builtMeasure -> ${measureKey()}, late")
         }
         expanded.alignRight = handle.onRight
         expanded.anchorY = handle.centreY()
