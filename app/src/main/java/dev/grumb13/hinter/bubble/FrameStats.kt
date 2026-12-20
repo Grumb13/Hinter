@@ -14,15 +14,17 @@ import java.util.Locale
  * where the game drew nothing new (a still menu), so read hitches together
  * with what was on screen.
  *
- * 1.6.4: each frame can also carry the time the game MADE it (the SurfaceTexture
- * timestamp). That splits a gap into its two possible causes:
- * - "game side": the game (or the system composing its display) made nothing for
- *   that long - loading, a heavy scene, a hot phone holding the CPU/GPU back;
- * - "delivery delay": the frame was made on time but reached the panel late -
- *   Hinter's own main thread or the phone's compositor was busy.
- * "longest gaps" lists the five gaps over 50 ms with their time, so a hitch can be
- * matched to what happened in the game. The producer time is only trusted for the
- * delay when it lies within [MAX_DELAY_MS] before the arrival (same clock).
+ * 1.7.1: the report separates three measurements instead of mixing them:
+ * - "callback gaps": time between SurfaceTexture callback arrivals (what the
+ *   panel's main thread saw, including delivery');
+ * - "composed timestamp gaps": time between the composed frame timestamps the
+ *   game/compositor stamped on the frames (game or compositor production);
+ * - "delivery (callback - composed)": how long after composing the callback ran
+ *   (compositor or Hinter's main thread was busy).
+ * "longest gaps" lists the five callback gaps over 50 ms with their time and
+ * composed timestamp gap, so a hitch can be matched to what happened. The
+ * timestamp is only trusted for the delivery figure when it lies within
+ * [MAX_DELAY_MS] before the callback (same clock).
  */
 class FrameStats {
     // Histogram of gaps in whole ms; the last bucket holds MAX_BUCKET ms or more.
@@ -125,18 +127,18 @@ class FrameStats {
         val line = StringBuilder(
             String.format(
                 Locale.ROOT,
-                "%d frames in %.1f s (%.1f fps), typical gap %d ms, p95 %d ms, p99 %d ms, hitches (gap > %d ms) %d, gaps > 50 ms %d, worst gap %d ms",
+                "%d frames in %.1f s (%.1f fps), callback gaps: typical %d ms, p95 %d ms, p99 %d ms, hitches (gap > %d ms) %d, gaps > 50 ms %d, worst %d ms",
                 frames, secs, fps, typical, p95, p99, hitchOver, hitches, over50, worstMs
             )
         )
         if (madeGaps > 0) {
-            line.append("; game side: gaps > 50 ms ").append(madeOver50).append(", worst ").append(madeWorstMs).append(" ms")
+            line.append("; composed timestamp gaps: > 50 ms ").append(madeOver50).append(", worst ").append(madeWorstMs).append(" ms")
             if (delays > 0) {
-                line.append("; delivery delay p50 ").append(percentile(delayMs, delays, 50))
+                line.append("; delivery (callback - composed): p50 ").append(percentile(delayMs, delays, 50))
                     .append(" ms, p95 ").append(percentile(delayMs, delays, 95))
                     .append(" ms, max ").append(delayWorstMs).append(" ms")
             } else {
-                line.append("; delivery delay n/a")
+                line.append("; delivery (callback - composed): n/a")
             }
         }
         if (topCount > 0) {
@@ -150,7 +152,7 @@ class FrameStats {
                     line.append(clock.format(Date(wall))).append(' ')
                 }
                 line.append(String.format(Locale.ROOT, "+%.1f s", (topEndNs[i] - firstNs) / 1e9))
-                if (topMadeMs[i] >= 0) line.append(" (game ").append(topMadeMs[i]).append(" ms)")
+                if (topMadeMs[i] >= 0) line.append(" (composed ").append(topMadeMs[i]).append(" ms)")
             }
         }
         return line.toString()

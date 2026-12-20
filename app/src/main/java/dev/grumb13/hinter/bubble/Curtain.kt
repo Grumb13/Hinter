@@ -33,10 +33,10 @@ import androidx.core.view.WindowInsetsControllerCompat
  * transitions on one display, whose root lies in the app layer (the common
  * ancestor of the tasks), under our overlay - that is the hypothesis lab7 tests.
  *
- * Main thread only. One curtain at a time; it closes itself after [MAX_LIFE_MS].
+ * Main thread only. One curtain at a time; a close is requested after [MAX_LIFE_MS].
  */
 object Curtain {
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private var session: Session? = null
 
     private class Session(val picture: Bitmap, val log: (String) -> Unit, val onShown: (String) -> Unit) {
@@ -44,6 +44,8 @@ object Curtain {
         var activity: CurtainActivity? = null
         var shown = false
         var closing = false
+        var closeRequestedAtMs: Long? = null
+        var timeoutRequested = false
         var timeout: Runnable? = null
         val gone = ArrayList<(String) -> Unit>()
         val ms get() = SystemClock.uptimeMillis() - t0
@@ -79,7 +81,7 @@ object Curtain {
         return try {
             val opts = ActivityOptions.makeCustomAnimation(ctx, 0, 0).setLaunchDisplayId(Display.DEFAULT_DISPLAY)
             ctx.startActivity(intent, opts.toBundle())
-            val timeout = Runnable { if (session === s) close("it was up for $MAX_LIFE_MS ms") }
+            val timeout = Runnable { if (session === s) close("it was up for $MAX_LIFE_MS ms", fromTimeout = true) }
             s.timeout = timeout
             main.postDelayed(timeout, MAX_LIFE_MS)
             null
@@ -93,22 +95,28 @@ object Curtain {
     }
 
     /**
-     * Runs [then] once the curtain is gone (no longer shown on the main
-     * screen), with how it went; at once when there is none.
+     * Runs [then] once the curtain is gone (its lifecycle reported it ended),
+     * with how it went; at once when there is none.
      */
     fun whenGone(then: (String) -> Unit) {
         val s = session ?: return then("no curtain")
         s.gone += then
     }
 
-    /** Closes the curtain itself, without animation. Nothing when there is none. */
-    fun close(why: String) {
+    /**
+     * Requests the curtain to close, without animation. [fromTimeout] marks a
+     * close requested because no lifecycle callback had arrived. Nothing when
+     * there is none; the activity's lifecycle callback reports when it ends.
+     */
+    fun close(why: String, fromTimeout: Boolean = false) {
         val s = session ?: return
         if (s.closing) return
         s.closing = true
-        s.log("curtain: closing ($why) after ${s.ms} ms")
+        s.closeRequestedAtMs = s.ms
+        if (fromTimeout) s.timeoutRequested = true
+        s.log(closeRequestLine(why, s.ms, fromTimeout))
         val a = s.activity
-        if (a != null) a.finishQuietly() else end(s, "closed before it opened ($why)")
+        if (a != null) a.finishQuietly() else end(s, "ended before onCreate (no activity to stop)")
     }
 
     /** The curtain's picture for [a], or null when [a] must go at once (no curtain wanted any more). */
@@ -145,12 +153,28 @@ object Curtain {
         session = null
         // The picture goes with the activity (released); never shown: now.
         if (s.activity == null) s.picture.recycle()
-        val text = "$how after ${s.ms} ms"
+        val text = endedLine(how, s.ms, s.closeRequestedAtMs, s.timeoutRequested)
         s.gone.toList().forEach { it(text) }
         s.gone.clear()
     }
 
-    /** The curtain never stays longer than this, whatever happens. */
+    /** Log line for a close request: close-request time, not when the curtain ended. */
+    internal fun closeRequestLine(why: String, ms: Long, fromTimeout: Boolean): String =
+        if (fromTimeout) "curtain: timeout close requested at $ms ms after opening (waiting for lifecycle callback; $why)"
+        else "curtain: close requested at $ms ms after opening ($why; waiting for lifecycle callback)"
+
+    /**
+     * End line from a lifecycle callback: total time since opening, time from
+     * the close request to that callback, and whether the request was the timeout.
+     */
+    internal fun endedLine(how: String, totalMs: Long, closeRequestedAtMs: Long?, timeout: Boolean): String {
+        val base = "curtain: $how; total $totalMs ms after opening"
+        return if (closeRequestedAtMs == null) "$base, no close request before it"
+        else "$base, ${(totalMs - closeRequestedAtMs).coerceAtLeast(0L)} ms after close request" +
+            if (timeout) " (timeout request)" else ""
+    }
+
+    /** A close is requested after this; the lifecycle callback reports when it ended. */
     const val MAX_LIFE_MS = 4000L
 }
 
@@ -199,19 +223,19 @@ class CurtainActivity : Activity() {
 
     override fun onEnterAnimationComplete() {
         super.onEnterAnimationComplete()
-        Curtain.shown(this, "opening done")
+        Curtain.shown(this, "onEnterAnimationComplete")
     }
 
     override fun onStop() {
         super.onStop()
-        // Not shown any more: whatever lay under it is on the screen now.
-        Curtain.gone(this, if (isFinishing) "closed" else "hidden behind another app")
+        // Lifecycle callback only; says nothing about what is visible on screen.
+        Curtain.gone(this, if (isFinishing) "onStop after finish()" else "onStop without finish()")
         if (!isFinishing) finishQuietly()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        Curtain.gone(this, "destroyed")
+        Curtain.gone(this, "onDestroy")
         image?.setImageDrawable(null)
         image = null
         picture?.let { Curtain.released(this, it) }

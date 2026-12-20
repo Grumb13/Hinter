@@ -136,16 +136,16 @@ class HiddenFpsLimiter(
         val fps = fpsNow[pkg] ?: return null
         if (!isCapped(pkg)) return null
         val drew = String.format(java.util.Locale.ROOT, "%.1f", measured)
-        val modes = shell("$CMD list-modes $pkg") ?: return "fps limit for $pkg not checked: no connection to Shizuku"
+        val modes = shell("$CMD list-modes $pkg") ?: return "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; no connection to Shizuku"
         val mode = currentMode(modes)
         if (mode != null && mode != CUSTOM) {
             val r = shell("$CMD set --fps $fps $pkg")
-            return if (isSetFailed(r)) "fps limit for $pkg: reader received $drew fps against $fps and the game mode had become $mode; setting it again failed: ${oneLine(r)}"
-            else "fps limit for $pkg: reader received $drew fps against $fps - the game mode had become $mode (not by Hinter), so the limit is set again"
+            return if (isSetFailed(r)) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode and setting it again failed: ${oneLine(r)}"
+            else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode (not by Hinter), so the limit is set again"
         }
         if (!explained.add(pkg)) return null
         val sf = if (uid != null) shell("/system/bin/dumpsys SurfaceFlinger --scheduler") else null
-        "fps limit for $pkg: reader received $drew fps against $fps with the game mode ${mode ?: "unknown"}; SurfaceFlinger: ${sfSummary(sf, uid)}"
+        "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode ${mode ?: "unknown"}; SurfaceFlinger: ${sfSummary(sf, uid)}"
     }
 
     /** Puts [pkg]'s previous game mode back; does nothing when this app never capped it. */

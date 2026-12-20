@@ -28,6 +28,11 @@ internal class TouchInjector(
     private var lastSent: MotionEvent? = null
     private var tap: TapProbe? = null
 
+    // Bounded gesture context for diagnostics (no coordinates, no raw errors).
+    private var gestureNo = 0L
+    private var gestureEventNo = 0
+    private var gestureDownAt = 0L
+
     // Diagnosis of taps that don't reach the app: the first taps per service
     // run are logged with their result and latency (capped, the Logs page is
     // small). Positions only with the troubleshooting opt-in: exported logs get
@@ -56,6 +61,9 @@ internal class TouchInjector(
                 return
             }
             gestureDisplay = id
+            gestureNo++
+            gestureEventNo = 0
+            gestureDownAt = uptimeMs()
             touchErrorLogged = false
             tap = if (tapsLogged < MAX_TAPS_LOGGED) {
                 tapsLogged++
@@ -91,8 +99,11 @@ internal class TouchInjector(
             gestureDisplay = null
             tap = null
         }
+        val now = uptimeMs()
+        gestureEventNo++
+        val ctx = GestureContext(gestureNo, gestureEventNo, action, event.pointerCount, now - gestureDownAt)
         // The event is queued first; logging (a disk write) never delays it.
-        send(event, id, if (checked) probe else null, action)
+        send(event, id, if (checked) probe else null, action, ctx, now)
     }
 
     /** Starts the capped tap log over (main thread), e.g. when position logging is switched on. */
@@ -115,15 +126,18 @@ internal class TouchInjector(
         if (last == null) return
         val cancel = try {
             cancelOf(last)
-        } catch (e: Exception) {
-            log("ending the touch on display $id failed: ${e.javaClass.simpleName}: ${e.message}")
+        } catch (t: Throwable) {
+            log("ending the touch on display $id failed: ${t.javaClass.simpleName}")
             null
         } finally {
             last.recycle()
         }
         if (cancel == null) return
         if (why != null) log("touch on display $id cancelled: $why")
-        send(cancel, id, probe, MotionEvent.ACTION_CANCEL)
+        val now = uptimeMs()
+        gestureEventNo++
+        val ctx = GestureContext(gestureNo, gestureEventNo, MotionEvent.ACTION_CANCEL, cancel.pointerCount, now - gestureDownAt)
+        send(cancel, id, probe, MotionEvent.ACTION_CANCEL, ctx, now)
     }
 
     /** Drops active gesture state without sending CANCEL (displays already died). */
@@ -148,8 +162,8 @@ internal class TouchInjector(
         resetGesture()
     }
 
-    private fun send(event: MotionEvent, id: Int, probe: TapProbe?, action: Int) {
-        val shouldSchedule = queue.enqueue(event, id, probe, action)
+    private fun send(event: MotionEvent, id: Int, probe: TapProbe?, action: Int, ctx: GestureContext, enqueuedAt: Long) {
+        val shouldSchedule = queue.enqueue(event, id, probe, action, ctx, enqueuedAt)
         if (shouldSchedule) {
             try {
                 input.execute(::drainQueue)
@@ -163,31 +177,39 @@ internal class TouchInjector(
     private fun drainQueue() {
         while (true) {
             val next = queue.pollOrFinish() ?: return
-            dispatchTouch(next.event, next.id, next.probe, next.action)
+            dispatchTouch(next)
         }
     }
 
-    private fun dispatchTouch(event: MotionEvent, id: Int, probe: TapProbe?, action: Int) {
+    private fun dispatchTouch(entry: CoalescingTouchQueue.Entry<MotionEvent>) {
+        val event = entry.event
+        val id = entry.id
+        val probe = entry.probe
+        val action = entry.action
         val t0 = uptimeMs()
+        val waitMs = (t0 - entry.enqueuedAt).coerceAtLeast(0L)
         val r = try {
             dispatchEvent(event, id, probe != null)
-        } catch (e: Exception) {
-            "error: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (t: Throwable) {
+            "error:${t.javaClass.simpleName}"
         } finally {
             event.recycle()
         }
-        val ms = uptimeMs() - t0
-        if (probe != null) {
-            if (action == MotionEvent.ACTION_DOWN) {
-                probe.down = "$r ($ms ms)"
-            } else {
-                val line = probe.line(if (action == MotionEvent.ACTION_UP) "UP" else "CANCEL", "$r ($ms ms)")
-                postMain(Runnable { log(line) })
-            }
-        } else if (r != "ok" && !touchErrorLogged && touchErrorsLogged < MAX_TOUCH_ERRORS_LOGGED) {
+        val dispatchMs = (uptimeMs() - t0).coerceAtLeast(0L)
+        if (r != "ok" && !touchErrorLogged && touchErrorsLogged < MAX_TOUCH_ERRORS_LOGGED) {
             touchErrorLogged = true
             touchErrorsLogged++
-            postMain(Runnable { log("touch to display $id: $r") })
+            val line = failureLine(id, entry.ctx, waitMs, dispatchMs, failureKind(r), touchErrorsLogged)
+            postMain(Runnable { log(line) })
+        }
+        if (probe != null) {
+            val result = "${safeResult(r)} ($dispatchMs ms)"
+            if (action == MotionEvent.ACTION_DOWN) {
+                probe.down = result
+            } else {
+                val line = probe.line(actionLabel(action), result)
+                postMain(Runnable { log(line) })
+            }
         }
     }
 
@@ -218,6 +240,15 @@ internal class TouchInjector(
         }
     }
 
+    /** Immutable gesture context carried with a queued event (never coordinates). */
+    internal data class GestureContext(
+        val gesture: Long,
+        val index: Int,
+        val action: Int,
+        val pointers: Int,
+        val elapsedMs: Long
+    )
+
     /**
      * Thread-safe touch queue that coalesces consecutive pending ACTION_MOVE
      * events for the same display (recycling superseded events) while preserving
@@ -230,7 +261,9 @@ internal class TouchInjector(
             var event: E,
             val id: Int,
             val probe: TapProbe?,
-            val action: Int
+            val action: Int,
+            var ctx: GestureContext? = null,
+            var enqueuedAt: Long = 0L
         )
 
         private val lock = Any()
@@ -238,7 +271,14 @@ internal class TouchInjector(
         private var drainScheduled = false
 
         /** Enqueues [event]; returns true when the caller must schedule a drain pass. */
-        fun enqueue(event: E, id: Int, probe: TapProbe?, action: Int): Boolean {
+        fun enqueue(
+            event: E,
+            id: Int,
+            probe: TapProbe?,
+            action: Int,
+            ctx: GestureContext? = null,
+            enqueuedAt: Long = 0L
+        ): Boolean {
             synchronized(lock) {
                 val last = items.lastOrNull()
                 if (action == MotionEvent.ACTION_MOVE &&
@@ -250,9 +290,11 @@ internal class TouchInjector(
                 ) {
                     val superseded = last.event
                     last.event = event
+                    last.ctx = ctx
+                    last.enqueuedAt = enqueuedAt
                     recycle(superseded)
                 } else {
-                    items.addLast(Entry(event, id, probe, action))
+                    items.addLast(Entry(event, id, probe, action, ctx, enqueuedAt))
                 }
                 if (!drainScheduled) {
                     drainScheduled = true
@@ -289,5 +331,51 @@ internal class TouchInjector(
 
         /** MotionEvent.FLAG_CANCELED (public only from API 33). */
         const val FLAG_CANCELED = 0x20
+
+        internal fun actionLabel(action: Int): String = when (action) {
+            MotionEvent.ACTION_DOWN -> "DOWN"
+            MotionEvent.ACTION_UP -> "UP"
+            MotionEvent.ACTION_MOVE -> "MOVE"
+            MotionEvent.ACTION_CANCEL -> "CANCEL"
+            MotionEvent.ACTION_OUTSIDE -> "OUTSIDE"
+            MotionEvent.ACTION_POINTER_DOWN -> "POINTER_DOWN"
+            MotionEvent.ACTION_POINTER_UP -> "POINTER_UP"
+            else -> "ACTION_$action"
+        }
+
+        /** Failure category without raw error text or coordinates. */
+        internal fun failureKind(result: String): String = when {
+            result == "ok" -> ""
+            result.startsWith("not sent:") -> "not connected"
+            result.startsWith("error:") -> {
+                val cls = result.removePrefix("error:").trim().substringBefore(':').trim()
+                when (cls.substringAfterLast('.')) {
+                    "SecurityException" -> "error SecurityException"
+                    "DeadObjectException" -> "error DeadObjectException"
+                    "RemoteException" -> "error RemoteException"
+                    else -> "error"
+                }
+            }
+            result == "failed" -> "inject refused"
+            else -> "failed"
+        }
+
+        /** Tap-probe result: success stays "ok", failures never carry raw messages. */
+        internal fun safeResult(result: String): String = if (result == "ok") "ok" else failureKind(result)
+
+        internal fun failureLine(
+            display: Int,
+            ctx: GestureContext?,
+            waitMs: Long,
+            dispatchMs: Long,
+            kind: String,
+            n: Int
+        ): String {
+            val where = if (ctx == null) "gesture ?"
+            else "${actionLabel(ctx.action)}, gesture #${ctx.gesture} event ${ctx.index}, " +
+                "${ctx.pointers} pointer(s), ${ctx.elapsedMs} ms into gesture"
+            return "touch failure $n/$MAX_TOUCH_ERRORS_LOGGED: display $display, $where, " +
+                "queue wait $waitMs ms, dispatch $dispatchMs ms, $kind"
+        }
     }
 }

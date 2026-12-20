@@ -121,6 +121,15 @@ class ExtendService : Service(), BubbleController.Host {
         }
     }
 
+    private fun appVersionLabel(): String {
+        return try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            "${info.versionName ?: "?"} (${info.longVersionCode})"
+        } catch (_: Exception) {
+            "unknown"
+        }
+    }
+
     /**
      * Set in onDestroy. Shizuku keeps client connections in a static,
      * per-process list and calls EVERY one of them on each connect - a stopped
@@ -332,6 +341,8 @@ class ExtendService : Service(), BubbleController.Host {
         super.onCreate()
         instance = this
         CrashLog.install(this)
+        // Mixed-version exports need to say which build produced the lines below.
+        logging.i(serviceStartLine(appVersionLabel()), "ExtendService")
         // Must happen immediately: Android requires startForeground() shortly after
         // startForegroundService(), and it does not depend on the Shizuku connection.
         ensureNotificationChannel(this)
@@ -568,6 +579,9 @@ class ExtendService : Service(), BubbleController.Host {
             return if (firstLine.length <= TOAST_ERROR_MAX_CHARS) firstLine
             else firstLine.take(TOAST_ERROR_MAX_CHARS - 1) + "…"
         }
+
+        /** One startup line carrying the app version, so mixed-version log exports can be told apart. */
+        internal fun serviceStartLine(version: String): String = "Hinter $version service started"
 
         @Volatile
         var svc: IRootService? = null

@@ -291,8 +291,10 @@ class HiddenFpsLimiterTest {
         sh.commands.clear()
         val line = l.verify("com.game", 47.3, 10241)!!
         assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/cmd game set --fps 30 com.game"), sh.commands)
-        assertTrue(line, line.contains("the game mode had become performance"))
-        assertTrue(line, line.contains("47.3 fps against 30"))
+        assertTrue(line, line.contains("game mode had become performance"))
+        assertTrue(line, line.contains("requested 30 fps (Hinter)"))
+        assertTrue(line, line.contains("reader 47.3 fps"))
+        assertFalse(line, line.contains("override"))
     }
 
     @Test
@@ -301,12 +303,31 @@ class HiddenFpsLimiterTest {
         val l = limiter(sh, HashMap())
         l.cap("com.game")
         sh.modes["com.game"] = "custom"
+        sh.commands.clear()
         val line = l.verify("com.game", 40.0, 10241)!!
-        assertTrue(line, line.contains("reader received"))
+        // One list-modes, one SurfaceFlinger dump, no redundant re-set while still custom.
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"), sh.commands)
+        assertTrue(line, line.contains("requested 30 fps (Hinter)"))
+        assertTrue(line, line.contains("reader 40.0 fps"))
+        assertTrue(line, line.contains("game mode custom"))
         assertTrue(line, line.contains("override for uid 10241: 30 fps"))
+        // Already explained: only the list-modes check, no dump, no set.
         assertNull(l.verify("com.game", 40.0, 10241))
-        // Still custom: the limit is not set again (only the first cap set it).
-        assertEquals(1, sh.commands.count { it.contains("set --fps") })
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game"), sh.commands.drop(2))
+        // The command history was cleared after the initial cap.
+        assertEquals(0, sh.commands.count { it.contains("set --fps") })
+    }
+
+    @Test
+    fun verify_disconnected_separatesRequestedAndReader() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game")
+        sh.connected = false
+        val line = l.verify("com.game", 52.25, 10241)!!
+        assertTrue(line, line.contains("requested 30 fps (Hinter)"))
+        assertTrue(line, line.contains("reader 52.3 fps"))
+        assertTrue(line, line.contains("no connection to Shizuku"))
     }
 
     @Test

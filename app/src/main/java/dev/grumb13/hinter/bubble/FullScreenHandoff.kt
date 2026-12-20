@@ -129,7 +129,7 @@ internal class FullScreenHandoff(
         val t = Runnable {
             if (gen != curtainGen) return@Runnable
             if (Curtain.isUp) {
-                go("not reported up within $CURTAIN_WAIT_MS ms - going on, it is there")
+                go("no onEnterAnimationComplete within $CURTAIN_WAIT_MS ms - going on without waiting for it")
             } else {
                 Curtain.close("it did not come within $CURTAIN_WAIT_MS ms")
                 go("did not come within $CURTAIN_WAIT_MS ms - the add goes on without it")
@@ -163,7 +163,7 @@ internal class FullScreenHandoff(
             val c = Runnable {
                 if (gen == curtainGen && once.take()) {
                     curtainCloseCap = null
-                    log("curtain not gone after $CURTAIN_CLOSE_MAX_MS ms - going on")
+                    log("curtain: no stop/destroy callback within $CURTAIN_CLOSE_MAX_MS ms of close request; continuing")
                     then()
                 }
             }

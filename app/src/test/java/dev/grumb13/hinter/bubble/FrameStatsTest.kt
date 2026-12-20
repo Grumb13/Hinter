@@ -44,10 +44,10 @@ class FrameStatsTest {
         s.feed(601, 16)
         val line = s.summary()
         assertNotNull(line)
-        assertTrue(line, line!!.contains("typical gap 16 ms"))
+        assertTrue(line, line!!.contains("callback gaps: typical 16 ms"))
         assertTrue(line, line.contains("hitches (gap > 32 ms) 0"))
         assertTrue(line, line.contains("gaps > 50 ms 0"))
-        assertTrue(line, line.contains("worst gap 16 ms"))
+        assertTrue(line, line.contains("worst 16 ms"))
     }
 
     @Test
@@ -55,7 +55,7 @@ class FrameStatsTest {
         val s = FrameStats()
         s.feed(301, 33)
         val line = s.summary()!!
-        assertTrue(line, line.contains("typical gap 33 ms"))
+        assertTrue(line, line.contains("callback gaps: typical 33 ms"))
         assertTrue(line, line.contains("hitches (gap > 66 ms) 0"))
     }
 
@@ -67,7 +67,7 @@ class FrameStatsTest {
         val line = s.summary()!!
         assertTrue(line, line.contains("hitches (gap > 32 ms) 1"))
         assertTrue(line, line.contains("gaps > 50 ms 1"))
-        assertTrue(line, line.contains("worst gap 120 ms"))
+        assertTrue(line, line.contains("worst 120 ms"))
     }
 
     @Test
@@ -80,7 +80,7 @@ class FrameStatsTest {
             s.onFrame(t)
         }
         val line = s.summary()!!
-        assertTrue(line, line.contains("typical gap 16 ms"))
+        assertTrue(line, line.contains("callback gaps: typical 16 ms"))
         assertTrue(line, line.contains("p95 40 ms"))
         assertTrue(line, line.contains("p99 40 ms"))
         assertTrue(line, line.contains("gaps > 50 ms 0"))
@@ -101,7 +101,7 @@ class FrameStatsTest {
         s.reset()
         assertNull(s.summary())
         s.feed(100, 16)
-        assertFalse(s.summary()!!.contains("delivery delay"))
+        assertFalse(s.summary()!!.contains("delivery (callback - composed)"))
     }
 
     // 1.6.4: when the game made each frame (SurfaceTexture timestamp) next to when it reached the panel.
@@ -111,8 +111,8 @@ class FrameStatsTest {
         val s = FrameStats()
         s.feed(601, 16)
         val line = s.summary()!!
-        assertFalse(line, line.contains("game side"))
-        assertFalse(line, line.contains("delivery delay"))
+        assertFalse(line, line.contains("composed timestamp gaps"))
+        assertFalse(line, line.contains("delivery (callback - composed)"))
     }
 
     @Test
@@ -123,9 +123,9 @@ class FrameStatsTest {
         // The game itself made nothing for 400 ms; every frame still arrives 4 ms after it was made.
         s.feedProduced(300, 16, 4, last + 400 * ms)
         val line = s.summary()!!
-        assertTrue(line, line.contains("game side: gaps > 50 ms 1, worst 400 ms"))
-        assertTrue(line, line.contains("delivery delay p50 4 ms, p95 4 ms, max 4 ms"))
-        assertTrue(line, line.contains("longest gaps: 400 ms at +5.2 s (game 400 ms)"))
+        assertTrue(line, line.contains("composed timestamp gaps: > 50 ms 1, worst 400 ms"))
+        assertTrue(line, line.contains("delivery (callback - composed): p50 4 ms, p95 4 ms, max 4 ms"))
+        assertTrue(line, line.contains("longest gaps: 400 ms at +5.2 s (composed 400 ms)"))
     }
 
     @Test
@@ -139,9 +139,9 @@ class FrameStatsTest {
         s.onFrame(t, made)
         s.feedProduced(100, 16, (t - made) / ms, t + 16 * ms)
         val line = s.summary()!!
-        assertTrue(line, line.contains("game side: gaps > 50 ms 0, worst 16 ms"))
+        assertTrue(line, line.contains("composed timestamp gaps: > 50 ms 0, worst 16 ms"))
         assertTrue(line, line.contains("max 288 ms"))
-        assertTrue(line, line.contains("longest gaps: 300 ms at +5.1 s (game 16 ms)"))
+        assertTrue(line, line.contains("longest gaps: 300 ms at +5.1 s (composed 16 ms)"))
     }
 
     @Test
@@ -153,7 +153,7 @@ class FrameStatsTest {
             s.onFrame(t, t + 9_000_000 * ms)
             t += 16 * ms
         }
-        assertTrue(s.summary()!!.contains("delivery delay n/a"))
+        assertTrue(s.summary()!!.contains("delivery (callback - composed): n/a"))
     }
 
     @Test
