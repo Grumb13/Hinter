@@ -24,11 +24,14 @@ class LimitWatch(private val needed: Int = 2) {
         if (fps == null || !fps.isFinite() || limit == null || windowMs <= 0) {
             windows.remove(pkg)
             over.remove(pkg)
+            if (limit == null) lastCheck.remove(pkg)
             return false
         }
         val window = windows[pkg]?.takeIf { it.limit == limit } ?: Window(limit).also {
             windows[pkg] = it
             over.remove(pkg)
+            // A new limit (or a fresh observation window) is a new thing to check.
+            lastCheck.remove(pkg)
         }
         window.weighted += fps * windowMs
         window.ms += windowMs
@@ -58,6 +61,7 @@ class LimitWatch(private val needed: Int = 2) {
     fun pause(pkg: String) {
         windows.remove(pkg)
         over.remove(pkg)
+        lastCheck.remove(pkg)
     }
 
     /** Only the apps in [pkgs] are kept (the others left the bubble). */

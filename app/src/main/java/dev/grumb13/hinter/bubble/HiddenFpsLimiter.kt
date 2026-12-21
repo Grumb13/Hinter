@@ -81,6 +81,7 @@ class HiddenFpsLimiter(
                 return
             }
             fpsNow[pkg] = fps
+            explained.remove(pkg)
             log("fps limit for $pkg ${before ?: "?"} -> $fps ($why)")
             return
         }
@@ -119,11 +120,19 @@ class HiddenFpsLimiter(
             return
         }
         fpsNow[pkg] = fps
+        explained.remove(pkg)
         log("fps limit $fps for $pkg ($why; game mode was $mode): ${oneLine(r)}")
     }
 
-    // 1.7.0: apps whose "limit not held" was explained this run (logged once each).
-    private val explained = HashSet<String>()
+    // 1.7.0: the last diagnostic outcome explained per package this run. It only
+    // suppresses a repeated identical log line; it never gates the checks or repairs.
+    private val explained = HashMap<String, String>()
+
+    private fun explain(pkg: String, key: String, line: String): String? {
+        if (explained[pkg] == key) return null
+        explained[pkg] = key
+        return line
+    }
 
     /**
      * 1.7.0: [pkg] drew [measured] fps while hidden, clearly above the limit this app
@@ -136,16 +145,65 @@ class HiddenFpsLimiter(
         val fps = fpsNow[pkg] ?: return null
         if (!isCapped(pkg)) return null
         val drew = String.format(java.util.Locale.ROOT, "%.1f", measured)
-        val modes = shell("$CMD list-modes $pkg") ?: return "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; no connection to Shizuku"
+        val modes = shell("$CMD list-modes $pkg") ?: return explain(
+            pkg,
+            "no-connection",
+            "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; no connection to Shizuku"
+        )
         val mode = currentMode(modes)
-        if (mode != null && mode != CUSTOM) {
+            ?: return explain(
+                pkg,
+                "unexpected-${oneLine(modes)}",
+                "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; unexpected answer: ${oneLine(modes)}"
+            )
+        if (mode != CUSTOM) {
+            // An external change switched the mode behind Hinter's back. Save that
+            // mode as the one to restore, so uncap does not put a stale older mode back.
+            val current = state()
+            if (current[pkg] != mode) {
+                current[pkg] = mode
+                persistState(current)
+            }
             val r = shell("$CMD set --fps $fps $pkg")
-            return if (isSetFailed(r)) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode and setting it again failed: ${oneLine(r)}"
-            else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode (not by Hinter), so the limit is set again"
+            val failed = isSetFailed(r)
+            return explain(
+                pkg,
+                "mode-$mode-${if (failed) "failed" else "reset"}",
+                if (failed) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode and setting it again failed: ${oneLine(r)}"
+                else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode (not by Hinter), so the limit is set again"
+            )
         }
-        if (!explained.add(pkg)) return null
         val sf = if (uid != null) shell("/system/bin/dumpsys SurfaceFlinger --scheduler") else null
-        "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode ${mode ?: "unknown"}; SurfaceFlinger: ${sfSummary(sf, uid)}"
+        // Custom mode alone does not prove that SurfaceFlinger holds the requested limit.
+        // If the override table is readable and has no matching override for this uid,
+        // set the limit again instead of trusting the mode string.
+        if (sf != null && uid != null && GAME_OVERRIDES.containsMatchIn(sf)) {
+            val held = sfOverrideFps(sf, uid)
+            if (held == null || kotlin.math.abs(held - fps) > 0.5) {
+                val r = shell("$CMD set --fps $fps $pkg")
+                val seen = held?.let { "$it fps" } ?: "no override for uid $uid"
+                val failed = isSetFailed(r)
+                return explain(
+                    pkg,
+                    "surfaceflinger-$seen-${if (failed) "failed" else "reset"}",
+                    if (failed) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom but SurfaceFlinger had $seen and setting it again failed: ${oneLine(r)}"
+                    else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom but SurfaceFlinger had $seen (not $fps fps), so the limit is set again"
+                )
+            }
+        }
+        if (sf == null && uid != null) {
+            return explain(
+                pkg,
+                "surfaceflinger-unread",
+                "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom; SurfaceFlinger: not read"
+            )
+        }
+        val summary = sfSummary(sf, uid)
+        return explain(
+            pkg,
+            "ok-$mode-$summary",
+            "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode $mode; SurfaceFlinger: $summary"
+        )
     }
 
     /** Puts [pkg]'s previous game mode back; does nothing when this app never capped it. */
@@ -175,6 +233,7 @@ class HiddenFpsLimiter(
             return
         }
         current.remove(pkg)
+        explained.remove(pkg)
         persistState(current)
         log("fps limit removed for $pkg (game mode $mode): ${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}")
     }
@@ -221,6 +280,14 @@ class HiddenFpsLimiter(
             return override +
                 ", frame-rate override enabled: ${enabled.joinToString("/").ifEmpty { "?" }}" +
                 ", render rate ${rates.joinToString("/").ifEmpty { "?" }}"
+        }
+
+        /** The game-mode frame-rate override for [uid] in a SurfaceFlinger scheduler dump, or null. */
+        fun sfOverrideFps(dump: String, uid: Int): Double? {
+            val line = GAME_OVERRIDES.find(dump)?.groupValues?.get(1) ?: return null
+            return OVERRIDE_ENTRY.findAll(line)
+                .firstOrNull { it.groupValues[1] == uid.toString() }
+                ?.groupValues?.get(2)?.toDoubleOrNull()
         }
 
         /** `cmd game` refuses packages without android:appCategory="game". */

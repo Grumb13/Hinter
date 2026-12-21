@@ -28,6 +28,7 @@ class HiddenFpsLimiterTest {
         var resetResponse: String? = null
     ) {
         val modes = HashMap<String, String>()
+        val rawModes = HashMap<String, String>()
         val commands = ArrayList<String>()
         var notSupported: Set<String> = emptySet()
         var sfDump: String? = null
@@ -39,7 +40,8 @@ class HiddenFpsLimiterTest {
             val parts = cmd.split(' ')
             val pkg = parts.last()
             return when (parts[2]) {
-                "list-modes" -> modes[pkg]?.let { "$pkg current mode: $it, available game modes: [standard,custom]" }
+                "list-modes" -> rawModes[pkg]
+                    ?: modes[pkg]?.let { "$pkg current mode: $it, available game modes: [standard,custom]" }
                     ?: "Package $pkg is not of game type, to use the game mode commands, it must specify game category in the manifest as android:appCategory=\"game\""
                 "set" -> if (setReturnsNull) null else setResponse
                     ?: "Set custom mode intervention config for user `0` in game `$pkg` as: `downscaling-ratio: null;fps-override: 30`"
@@ -311,11 +313,203 @@ class HiddenFpsLimiterTest {
         assertTrue(line, line.contains("reader 40.0 fps"))
         assertTrue(line, line.contains("game mode custom"))
         assertTrue(line, line.contains("override for uid 10241: 30 fps"))
-        // Already explained: only the list-modes check, no dump, no set.
-        assertNull(l.verify("com.game", 40.0, 10241))
-        assertEquals(listOf("/system/bin/cmd game list-modes com.game"), sh.commands.drop(2))
+        // Repeated identical explanation (even with a newer reader value): the check
+        // still runs (mode + SurfaceFlinger), the duplicate log line is suppressed,
+        // and there is no redundant re-set.
+        assertNull(l.verify("com.game", 41.0, 10241))
+        assertEquals(
+            listOf(
+                "/system/bin/cmd game list-modes com.game",
+                "/system/bin/dumpsys SurfaceFlinger --scheduler",
+                "/system/bin/cmd game list-modes com.game",
+                "/system/bin/dumpsys SurfaceFlinger --scheduler"
+            ),
+            sh.commands
+        )
         // The command history was cleared after the initial cap.
         assertEquals(0, sh.commands.count { it.contains("set --fps") })
+    }
+
+    @Test
+    fun verify_modeChangedBackRecordsNewModeForUncap() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val store = HashMap<String, String>()
+        val l = limiter(sh, store)
+        l.cap("com.game")
+        sh.modes["com.game"] = "performance"
+        val line = l.verify("com.game", 47.3, 10241)!!
+        assertTrue(line, line.contains("game mode had become performance"))
+        assertEquals("performance", store["com.game"])
+        sh.commands.clear()
+        l.uncap("com.game")
+        assertEquals(listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"), sh.commands)
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
+    fun verify_unexpectedListModesDoesNotConsumeExplanation() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game")
+        sh.rawModes["com.game"] = "Error: binder died"
+        val first = l.verify("com.game", 47.3, 10241)!!
+        assertTrue(first, first.contains("unexpected answer"))
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game"), sh.commands.drop(2))
+        sh.rawModes.clear()
+        sh.modes["com.game"] = "custom"
+        sh.sfDump = sfSample
+        sh.commands.clear()
+        val second = l.verify("com.game", 47.3, 10241)!!
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"), sh.commands)
+        assertTrue(second, second.contains("override for uid 10241: 30 fps"))
+    }
+
+    @Test
+    fun verify_customModeWithoutSurfaceFlingerOverride_setsLimitAgain() {
+        val noOverride = sfSample.replace("{10241, 30 0}", "")
+        val sh = FakeShell().apply { modes["com.game"] = "standard"; sfDump = noOverride }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game", 15)
+        sh.modes["com.game"] = "custom"
+        sh.commands.clear()
+        val line = l.verify("com.game", 33.6, 10241)!!
+        assertEquals(
+            listOf(
+                "/system/bin/cmd game list-modes com.game",
+                "/system/bin/dumpsys SurfaceFlinger --scheduler",
+                "/system/bin/cmd game set --fps 15 com.game"
+            ),
+            sh.commands
+        )
+        assertTrue(line, line.contains("requested 15 fps (Hinter), reader 33.6 fps"))
+        assertTrue(line, line.contains("no override for uid 10241"))
+        assertTrue(line, line.contains("set again"))
+    }
+
+    @Test
+    fun verify_customModeWithWrongSurfaceFlingerOverride_setsLimitAgain() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard"; sfDump = sfSample }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game", 15)
+        sh.modes["com.game"] = "custom"
+        sh.commands.clear()
+        val line = l.verify("com.game", 33.6, 10241)!!
+        assertEquals(
+            listOf(
+                "/system/bin/cmd game list-modes com.game",
+                "/system/bin/dumpsys SurfaceFlinger --scheduler",
+                "/system/bin/cmd game set --fps 15 com.game"
+            ),
+            sh.commands
+        )
+        assertTrue(line, line.contains("SurfaceFlinger had 30.0 fps"))
+    }
+
+    @Test
+    fun verify_surfaceFlingerRepairFailureThenSuccess_retriesAndExplainsBoth() {
+        val noOverride = sfSample.replace("{10241, 30 0}", "")
+        val sh = FakeShell().apply {
+            modes["com.game"] = "standard"
+            sfDump = noOverride
+        }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game", 30)
+        sh.modes["com.game"] = "custom"
+        sh.setResponse = "Error: binder timeout"
+        sh.commands.clear()
+
+        val failed = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(failed, failed.contains("no override for uid 10241"))
+        assertTrue(failed, failed.contains("setting it again failed"))
+        assertEquals(1, sh.commands.count { it.contains("set --fps 30") })
+
+        sh.setResponse = null
+        val repaired = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(repaired, repaired.contains("no override for uid 10241"))
+        assertTrue(repaired, repaired.contains("so the limit is set again"))
+        assertFalse(repaired, repaired.contains("failed"))
+        assertEquals(2, sh.commands.count { it.contains("set --fps 30") })
+    }
+
+    @Test
+    fun verify_overrideDisappearsAfterHealthyExplanation_repairsAgain() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard"; sfDump = sfSample }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game", 30)
+        sh.modes["com.game"] = "custom"
+        sh.commands.clear()
+
+        val healthy = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(healthy, healthy.contains("override for uid 10241: 30 fps"))
+        assertTrue(sh.commands.none { it.contains("set --fps") })
+
+        sh.sfDump = sfSample.replace("{10241, 30 0}", "")
+        sh.commands.clear()
+        val repaired = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(repaired, repaired.contains("no override for uid 10241"))
+        assertTrue(repaired, repaired.contains("so the limit is set again"))
+        assertEquals(
+            listOf(
+                "/system/bin/cmd game list-modes com.game",
+                "/system/bin/dumpsys SurfaceFlinger --scheduler",
+                "/system/bin/cmd game set --fps 30 com.game"
+            ),
+            sh.commands
+        )
+    }
+
+    @Test
+    fun verify_repeatedIdenticalRepairFailure_suppressesLogButStillChecks() {
+        val noOverride = sfSample.replace("{10241, 30 0}", "")
+        val sh = FakeShell().apply {
+            modes["com.game"] = "standard"
+            sfDump = noOverride
+        }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game", 30)
+        sh.modes["com.game"] = "custom"
+        sh.setResponse = "Error: binder timeout"
+        sh.commands.clear()
+
+        val first = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(first, first.contains("setting it again failed"))
+        assertNull(l.verify("com.game", 40.0, 10241))
+        // The duplicate explanation is suppressed, but the check and one bounded
+        // repair attempt still run on each verification call.
+        assertEquals(2, sh.commands.count { it.contains("list-modes") })
+        assertEquals(2, sh.commands.count { it.contains("dumpsys SurfaceFlinger") })
+        assertEquals(2, sh.commands.count { it.contains("set --fps 30") })
+    }
+
+    @Test
+    fun verify_failedSurfaceFlingerReadIsRetried() {
+        val sh = FakeShell().apply { modes["com.game"] = "standard" }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game")
+        sh.modes["com.game"] = "custom"
+        val first = l.verify("com.game", 33.6, 10241)!!
+        assertTrue(first, first.contains("SurfaceFlinger: not read"))
+        sh.sfDump = sfSample
+        sh.commands.clear()
+        val second = l.verify("com.game", 33.6, 10241)!!
+        assertTrue(second, second.contains("override for uid 10241: 30 fps"))
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"), sh.commands)
+    }
+
+    @Test
+    fun verify_newLimitExplainsAgain() {
+        val sample15 = sfSample.replace("{10241, 30 0}", "{10241, 15 0}")
+        val sh = FakeShell().apply { modes["com.game"] = "standard"; sfDump = sfSample }
+        val l = limiter(sh, HashMap())
+        l.cap("com.game", 30)
+        sh.modes["com.game"] = "custom"
+        val first = l.verify("com.game", 40.0, 10241)!!
+        assertTrue(first, first.contains("requested 30 fps"))
+        l.cap("com.game", 15)
+        sh.sfDump = sample15
+        val second = l.verify("com.game", 33.6, 10241)!!
+        assertTrue(second, second.contains("requested 15 fps"))
+        assertTrue(second, second.contains("override for uid 10241: 15 fps"))
     }
 
     @Test
