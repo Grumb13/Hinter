@@ -1,5 +1,7 @@
 package dev.grumb13.hinter.services;
 
+import dev.grumb13.hinter.services.IOrientationListener;
+
 interface IRootService {
     String executeCommand(String cmd);
     String launchAppOnDisplay(String packageName, int displayId);
@@ -78,4 +80,12 @@ interface IRootService {
     // Android's power-key "panic" gesture shows them on EVERY display, and only
     // the main screen hides them again. Does nothing when none show. "ok" or "Error: ...".
     String hideTransientBars(int displayId);
+
+    // Beta3: reports orientation requests of the task on displayId without
+    // polling. True when the watch is active; a null listener removes the
+    // watch for displayId. A task on another display never reaches the callback.
+    boolean watchOrientation(int displayId, IOrientationListener listener);
+
+    // One snapshot after a move timeout. -1 for unknown, neither or both.
+    int rehomeTaskDisplay(String packageName, int oldId, int newId);
 }

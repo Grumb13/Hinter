@@ -2,7 +2,10 @@ package dev.grumb13.hinter.services
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
@@ -54,7 +57,7 @@ class RootService() : IRootService.Stub() {
 
     /** Runs [cmd] without the CommandPolicy check: for this process's own fixed commands only. */
     private fun runCommand(cmd: String): String {
-        var process: Process? = null
+        var process: java.lang.Process? = null
         return try {
             val p = Runtime.getRuntime().exec(cmd)
             process = p
@@ -194,6 +197,7 @@ class RootService() : IRootService.Stub() {
             }
             if (!behind.done) {
                 DisplayHelper.destroyVirtualDisplay(displayId)
+                unregisterOrientationWatch(displayId)
                 return "${behind.log}; old path: ${ActivityHelper.parkWhenOnMainScreen(ctx, packageName, front)}"
             }
             // v1.4.7: the display is empty now. Release it without SystemUI's
@@ -202,6 +206,7 @@ class RootService() : IRootService.Stub() {
             val mode = releaseMode(ctx, displayId)
             if (!mode.safe) return "${behind.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
             DisplayHelper.destroyVirtualDisplay(displayId)
+            unregisterOrientationWatch(displayId)
             "${behind.log}; ${mode.log}"
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
@@ -231,6 +236,7 @@ class RootService() : IRootService.Stub() {
                 return "${ActivityHelper.FRONT_KEEP}${front.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
             }
             DisplayHelper.destroyVirtualDisplay(displayId)
+            unregisterOrientationWatch(displayId)
             "${ActivityHelper.FRONT_DONE}${front.log}; ${mode.log}; display $displayId released"
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
@@ -252,6 +258,7 @@ class RootService() : IRootService.Stub() {
             val mode = releaseMode(requireCtx(), displayId)
             if (!mode.safe) return "KEEP ${mode.log}; display $displayId kept so nothing on it is closed"
             DisplayHelper.destroyVirtualDisplay(displayId)
+            unregisterOrientationWatch(displayId)
             "DONE ${mode.log}; display $displayId released"
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
@@ -367,11 +374,15 @@ class RootService() : IRootService.Stub() {
 
     override fun destroyVirtualDisplay(displayId: Int) {
         DisplayHelper.destroyVirtualDisplay(displayId)
+        unregisterOrientationWatch(displayId)
         recentsSoon(RECENTS_AFTER_MOVE_MS)
     }
 
     override fun destroyAllVirtualDisplays(): Int {
-        return DisplayHelper.destroyAllVirtualDisplays().also { recentsSoon(RECENTS_AFTER_MOVE_MS) }
+        return DisplayHelper.destroyAllVirtualDisplays().also {
+            stopAllOrientationWatches()
+            recentsSoon(RECENTS_AFTER_MOVE_MS)
+        }
     }
 
     override fun cleanupStaleRootProcesses(): String {
@@ -380,6 +391,12 @@ class RootService() : IRootService.Stub() {
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
         }
+    }
+
+    override fun rehomeTaskDisplay(packageName: String, oldId: Int, newId: Int): Int = try {
+        ActivityHelper.rehomeTaskDisplay(requireCtx(), packageName, oldId, newId)
+    } catch (_: Exception) {
+        -1
     }
 
     override fun getTopAppOnDisplay(displayId: Int): String? {
@@ -435,7 +452,7 @@ class RootService() : IRootService.Stub() {
     // locks, 30 fps caps and virtual displays would stay until the next start.
 
     private val cleanupTracker = ClientCleanupTracker()
-    private val watchdogLock = Any()
+    private val watchdogLock = ClientCleanupGate()
     private var client: IBinder? = null
     private var clientDeath: IBinder.DeathRecipient? = null
     private var pendingCleanup: ScheduledFuture<*>? = null
@@ -446,6 +463,10 @@ class RootService() : IRootService.Stub() {
 
     override fun registerClient(token: IBinder): String {
         synchronized(watchdogLock) {
+            // A dead replacement must not cancel cleanup of the previous client.
+            val death = IBinder.DeathRecipient { onClientDied(token) }
+            token.linkToDeath(death, 0)
+            watchdogLock.next()
             pendingCleanup?.cancel(false)
             pendingCleanup = null
             val old = client
@@ -453,9 +474,6 @@ class RootService() : IRootService.Stub() {
             if (old != null && oldDeath != null) {
                 try { old.unlinkToDeath(oldDeath, 0) } catch (_: Exception) {}
             }
-            val death = IBinder.DeathRecipient { onClientDied(token) }
-            // Throws when the app's process is already gone: the caller logs it.
-            token.linkToDeath(death, 0)
             client = token
             clientDeath = death
             val report = lastCleanupReport
@@ -471,8 +489,11 @@ class RootService() : IRootService.Stub() {
             clientDeath = null
             // A restarted app registers again within the grace period and then
             // does its own start-up cleanup; only a gone app is cleaned up here.
+            val generation = watchdogLock.next()
             pendingCleanup = try {
-                watchdog.schedule({ cleanupAfterClientDeath() }, CLIENT_GRACE_SEC, TimeUnit.SECONDS)
+                watchdog.schedule({
+                    watchdogLock.ifCurrent(generation) { cleanupAfterClientDeath() }
+                }, CLIENT_GRACE_SEC, TimeUnit.SECONDS)
             } catch (_: Exception) {
                 null
             }
@@ -480,11 +501,10 @@ class RootService() : IRootService.Stub() {
         Log.w(TAG, "the app process died; cleanup in ${CLIENT_GRACE_SEC} s unless it registers again")
     }
 
+    // Called with watchdogLock held until all old resources have been released.
     private fun cleanupAfterClientDeath() {
-        synchronized(watchdogLock) {
-            if (client != null) return
-            pendingCleanup = null
-        }
+        if (client != null) return
+        pendingCleanup = null
         val commands = cleanupTracker.cleanupCommands()
         val failed = commands.count { c ->
             val out = runCommand(c)
@@ -499,12 +519,213 @@ class RootService() : IRootService.Stub() {
             -1
         }
         cleanupTracker.clear()
+        stopAllOrientationWatches()
         recentsSoon(RECENTS_AFTER_MOVE_MS)
         val report = "the app stopped without turning the bubble off; ${CLIENT_GRACE_SEC} s later this undid " +
             "${commands.size} wake lock / fps cap command(s)${if (failed > 0) " ($failed failed)" else ""} " +
             "and released ${if (displays < 0) "no" else displays} virtual display(s) (their apps moved to the main screen)"
         Log.w(TAG, "watchdog: $report")
-        synchronized(watchdogLock) { lastCleanupReport = report }
+        lastCleanupReport = report
+    }
+
+    // ---- Beta3: task orientation events -------------------------------------
+    // One hidden ITaskStackListener for the whole service (see
+    // ActivityHelper.TaskOrientationWatcher), fanned out per watched display.
+    // Nothing polls: the framework reports requested orientation changes. A
+    // task that is not on a watched display is ignored. Every failure path
+    // (no task read, missing framework API, dead callback) fails closed.
+
+    private class OrientationWatch(
+        val displayId: Int,
+        val listener: IOrientationListener,
+        val binder: IBinder,
+        val death: IBinder.DeathRecipient
+    ) {
+        @Volatile var lastTopActivity: String? = null
+    }
+
+    private val orientationLock = Any()
+    private val orientationWatchers = HashMap<Int, OrientationWatch>()
+    private val orientationWatcher = ActivityHelper.TaskOrientationWatcher()
+    private var orientationThread: HandlerThread? = null
+    private var orientationHandler: Handler? = null
+    private var stackCheckRunnable: Runnable? = null
+
+    private fun ensureOrientationHandlerLocked(): Handler? {
+        orientationHandler?.let { return it }
+        return try {
+            val thread = HandlerThread("rootsvc-orientation", Process.THREAD_PRIORITY_BACKGROUND)
+            thread.start()
+            val handler = Handler(thread.looper)
+            orientationThread = thread
+            orientationHandler = handler
+            stackCheckRunnable = Runnable { deliverTopActivities() }
+            handler
+        } catch (t: Throwable) {
+            Log.w(TAG, "orientation handler unavailable: ${t.javaClass.simpleName}: ${t.message}")
+            null
+        }
+    }
+
+    private fun stopOrientationThreadIfIdleLocked() {
+        if (orientationWatchers.isNotEmpty()) return
+        orientationHandler?.removeCallbacksAndMessages(null)
+        orientationHandler = null
+        stackCheckRunnable = null
+        orientationThread?.quitSafely()
+        orientationThread = null
+    }
+
+    /** Event-driven, coalesced: a burst of stack changes reads the top activity once. */
+    private fun scheduleTopActivityCheck() {
+        val h = synchronized(orientationLock) { orientationHandler } ?: return
+        val r = synchronized(orientationLock) { stackCheckRunnable } ?: return
+        try {
+            h.removeCallbacks(r)
+            h.post(r)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun watchOrientation(displayId: Int, listener: IOrientationListener?): Boolean {
+        if (listener == null) return unregisterOrientationWatch(displayId)
+        if (displayId < 0 || context == null) return false
+        synchronized(orientationLock) {
+            val handler = ensureOrientationHandlerLocked() ?: return false
+            val binder = try {
+                listener.asBinder()
+            } catch (_: Throwable) {
+                null
+            }
+            if (binder == null || !binder.isBinderAlive) {
+                stopOrientationThreadIfIdleLocked()
+                return false
+            }
+            val death = IBinder.DeathRecipient {
+                handler.post { removeOrientationWatchIfSame(displayId, binder) }
+            }
+            try {
+                binder.linkToDeath(death, 0)
+            } catch (_: Throwable) {
+                stopOrientationThreadIfIdleLocked()
+                return false
+            }
+            val replacing = orientationWatchers.containsKey(displayId)
+            if (!replacing && orientationWatchers.isEmpty()) {
+                val started = try {
+                    orientationWatcher.start(
+                        onChange = { taskId, orientation ->
+                            val h = synchronized(orientationLock) { orientationHandler }
+                            h?.post { deliverOrientationEvent(taskId, orientation) }
+                        },
+                        onStackChanged = { scheduleTopActivityCheck() }
+                    )
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!started) {
+                    try { binder.unlinkToDeath(death, 0) } catch (_: Throwable) {}
+                    stopOrientationThreadIfIdleLocked()
+                    Log.w(TAG, "orientation watch refused for display $displayId")
+                    return false
+                }
+            }
+            val old = orientationWatchers.put(displayId, OrientationWatch(displayId, listener, binder, death))
+            if (old != null) {
+                try { old.binder.unlinkToDeath(old.death, 0) } catch (_: Throwable) {}
+            }
+            Log.i(TAG, "orientation watch ${if (replacing) "replaced" else "started"} for display $displayId")
+            // Establish the initial top activity (not a poll; one read per new watch).
+            scheduleTopActivityCheck()
+            return true
+        }
+    }
+
+    /** Null-listener path: removes the watch for [displayId]; safe to call twice. */
+    private fun unregisterOrientationWatch(displayId: Int): Boolean {
+        synchronized(orientationLock) {
+            val old = orientationWatchers.remove(displayId)
+            if (old != null) {
+                try { old.binder.unlinkToDeath(old.death, 0) } catch (_: Throwable) {}
+            }
+            if (orientationWatchers.isEmpty()) {
+                try { orientationWatcher.stop() } catch (_: Throwable) {}
+                stopOrientationThreadIfIdleLocked()
+            }
+            Log.i(TAG, "orientation watch removed for display $displayId (${if (old != null) "was active" else "none"})")
+            return true
+        }
+    }
+
+    private fun removeOrientationWatchIfSame(displayId: Int, binder: IBinder) {
+        synchronized(orientationLock) {
+            val current = orientationWatchers[displayId] ?: return
+            if (current.binder !== binder) return
+            orientationWatchers.remove(displayId)
+            try { current.binder.unlinkToDeath(current.death, 0) } catch (_: Throwable) {}
+            if (orientationWatchers.isEmpty()) {
+                try { orientationWatcher.stop() } catch (_: Throwable) {}
+                stopOrientationThreadIfIdleLocked()
+            }
+            Log.i(TAG, "orientation watch removed for display $displayId (callback gone)")
+        }
+    }
+
+    private fun stopAllOrientationWatches() {
+        synchronized(orientationLock) {
+            for (watch in orientationWatchers.values) {
+                try { watch.binder.unlinkToDeath(watch.death, 0) } catch (_: Throwable) {}
+            }
+            orientationWatchers.clear()
+            try { orientationWatcher.stop() } catch (_: Throwable) {}
+            stopOrientationThreadIfIdleLocked()
+        }
+    }
+
+    private fun deliverOrientationEvent(taskId: Int, orientation: Int) {
+        val ctx = context ?: return
+        val tasks = ActivityHelper.taskDisplays(ctx) ?: return
+        val watched = synchronized(orientationLock) {
+            if (orientationWatchers.isEmpty()) return
+            orientationWatchers.keys.toSet()
+        }
+        val displayId = OrientationEventFilter.targetDisplay(taskId, tasks, watched) ?: return
+        val watch = synchronized(orientationLock) { orientationWatchers[displayId] } ?: return
+        try {
+            watch.listener.onOrientation(displayId, orientation)
+        } catch (e: Throwable) {
+            Log.w(TAG, "orientation callback for display $displayId failed: ${e.javaClass.simpleName}")
+            removeOrientationWatchIfSame(displayId, watch.binder)
+        }
+    }
+
+    /**
+     * Beta4: on an event-driven stack change, read the watched display's top
+     * activity and notify only when it changed. No polling; the stack callback
+     * is coalesced on [orientationHandler]. A missing/unreadable top fails closed.
+     */
+    private fun deliverTopActivities() {
+        val ctx = context ?: return
+        val displays = synchronized(orientationLock) {
+            if (orientationWatchers.isEmpty()) return
+            orientationWatchers.keys.toList()
+        }
+        for (displayId in displays) {
+            val top = ActivityHelper.topActivityOnDisplayResult(ctx, displayId)
+            if (!top.readable) continue
+            val pkg = top.packageName ?: continue
+            val activity = top.activityName ?: continue
+            val key = "$pkg/$activity"
+            val watch = synchronized(orientationLock) { orientationWatchers[displayId] } ?: continue
+            if (watch.lastTopActivity == key) continue
+            watch.lastTopActivity = key
+            try {
+                watch.listener.onTopActivity(displayId, pkg, activity)
+            } catch (e: Throwable) {
+                Log.w(TAG, "top-activity callback for display $displayId failed: ${e.javaClass.simpleName}")
+                removeOrientationWatchIfSame(displayId, watch.binder)
+            }
+        }
     }
 
     companion object {
@@ -537,5 +758,16 @@ class RootService() : IRootService.Stub() {
             }
             return null
         }
+    }
+}
+
+/** Registration and cleanup share this monitor; stale scheduled jobs are harmless. */
+internal class ClientCleanupGate {
+    private var generation = 0L
+
+    @Synchronized fun next(): Long = ++generation
+
+    @Synchronized fun ifCurrent(expected: Long, cleanup: () -> Unit) {
+        if (generation == expected) cleanup()
     }
 }

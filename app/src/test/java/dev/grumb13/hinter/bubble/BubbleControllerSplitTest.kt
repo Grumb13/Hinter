@@ -9,6 +9,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BubbleControllerSplitTest {
+    @Test
+    fun rehomeTimeoutRequiresPositiveEvidenceOnTheNewDisplay() {
+        assertTrue(AwakeManager.acceptMove("game", null, null, 18, 18))
+        assertTrue(AwakeManager.acceptMove("game", "game", null, 18, -1))
+        assertFalse(AwakeManager.acceptMove("game", null, "game", 18, 18))
+        assertFalse(AwakeManager.acceptMove("game", null, null, 18, 17))
+        assertFalse(AwakeManager.acceptMove("game", null, null, 18, -1))
+        assertFalse(AwakeManager.acceptMove("game", null, null, -1, -1))
+    }
+
 
     // ---- TouchInjector.CoalescingTouchQueue --------------------------------
 

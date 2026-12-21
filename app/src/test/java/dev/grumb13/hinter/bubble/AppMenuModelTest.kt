@@ -46,6 +46,33 @@ class AppMenuModelTest {
     }
 
     @Test
+    fun orientation_shows_the_lock_when_known() {
+        assertEquals(
+            AppMenuModel.OrientationDisplay(landscape = true, locked = false),
+            AppMenuModel.orientation(landscape = true, lockedLandscape = null)
+        )
+        assertEquals(
+            AppMenuModel.OrientationDisplay(landscape = true, locked = true),
+            AppMenuModel.orientation(landscape = false, lockedLandscape = true)
+        )
+        assertEquals(
+            AppMenuModel.OrientationDisplay(landscape = false, locked = true),
+            AppMenuModel.orientation(landscape = true, lockedLandscape = false)
+        )
+    }
+
+    @Test
+    fun lockedLandscape_defaults_to_null_and_is_not_an_own_choice() {
+        val state = AppMenuState(
+            pkg = "p", label = "P", icon = null, panelSize = null,
+            global = emptyMap(), own = emptyMap(), landscape = false
+        )
+        org.junit.Assert.assertNull(state.lockedLandscape)
+        assertFalse(state.hasOwn)
+        assertFalse(state.copy(lockedLandscape = true).hasOwn)
+    }
+
+    @Test
     fun hasOwn_countsToggleAndOrientationChoices() {
         fun state(toggles: Map<AppToggle, ToggleChoice> = emptyMap(), ownOrientation: Boolean = false) = AppMenuState(
             pkg = "p", label = "P", icon = null, panelSize = null,

@@ -224,6 +224,7 @@ class DisplayHelper {
             val name = opts.packageName
             val alwaysUnlocked = opts.alwaysUnlocked
             val hideSystemDecors = opts.hideSystemDecors
+            val noCutout = opts.noCutout
             val token = clearCallingIdentity()
             var ownedSurface: Surface? = surface
             try {
@@ -293,7 +294,10 @@ class DisplayHelper {
                 // phone's own size, give it the main screen's cutout. Each flag
                 // combination is tried with the cutout first and then exactly as
                 // before, so a refused cutout never costs a flag combination.
-                val (cutout, cutoutWhy) = mainScreenCutout(dm, width, height)
+                // Beta5: a video display (#noCutout) never gets the phone's
+                // cutout; after a resize or turn the inherited camera inset
+                // displaces the video app's own controls.
+                val (cutout, cutoutWhy) = cutoutRequest(noCutout) { mainScreenCutout(dm, width, height) }
                 var cutoutUnavailable: String? = null
                 var cutoutError: String? = null
 
@@ -390,6 +394,20 @@ class DisplayHelper {
             android.util.Log.e("HinterDebug", "Returning -1 from createVirtualDisplay")
             return -1
         }
+
+        /** What the VD_CUTOUT line says when a video display skips the phone's cutout. */
+        const val VIDEO_NO_CUTOUT = "video display - phone cutout not copied"
+
+        /**
+         * The cutout to request for a display, and why. A video display
+         * ([noCutout], from [AwakeDisplayName.NO_CUTOUT_SUFFIX]) never gets the
+         * phone's cutout, and the main screen is not even read for it.
+         */
+        internal fun cutoutRequest(
+            noCutout: Boolean,
+            mainScreen: () -> Pair<DisplayCutout?, String>
+        ): Pair<DisplayCutout?, String> =
+            if (noCutout) null to VIDEO_NO_CUTOUT else mainScreen()
 
         /**
          * The main screen's cutout when a [width]x[height] display can take it

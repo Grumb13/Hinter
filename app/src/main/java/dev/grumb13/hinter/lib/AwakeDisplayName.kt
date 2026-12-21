@@ -13,6 +13,8 @@ package dev.grumb13.hinter.lib
 object AwakeDisplayName {
     const val SUFFIX = "#alwaysUnlocked"
     const val NO_DECORS_SUFFIX = "#noDecors"
+    /** Beta5: video display marker; DisplayHelper then does not copy the phone's camera cutout. */
+    const val NO_CUTOUT_SUFFIX = "#noCutout"
 
     /** VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS (hidden; DisplayManager). */
     const val FLAG_SYSTEM_DECORATIONS = 512
@@ -26,17 +28,20 @@ object AwakeDisplayName {
     data class DisplayOptions(
         val packageName: String,
         val alwaysUnlocked: Boolean,
-        val hideSystemDecors: Boolean
+        val hideSystemDecors: Boolean,
+        val noCutout: Boolean = false
     )
 
     fun of(
         packageName: String,
         alwaysUnlocked: Boolean,
-        hideSystemDecors: Boolean = false
+        hideSystemDecors: Boolean = false,
+        noCutout: Boolean = false
     ): String = buildString {
         append(packageName)
         if (alwaysUnlocked) append(SUFFIX)
         if (hideSystemDecors) append(NO_DECORS_SUFFIX)
+        if (noCutout) append(NO_CUTOUT_SUFFIX)
     }
 
     /** Parses the display's real package name and any embedded creation flags. */
@@ -44,19 +49,26 @@ object AwakeDisplayName {
         var clean = name
         var hideDecors = false
         var alwaysUnlocked = false
-        if (clean.endsWith(NO_DECORS_SUFFIX)) {
-            clean = clean.removeSuffix(NO_DECORS_SUFFIX)
-            hideDecors = true
+        var noCutout = false
+        // Markers may arrive in any order: strip whichever ends the name now.
+        while (true) {
+            when {
+                clean.endsWith(NO_DECORS_SUFFIX) -> {
+                    clean = clean.removeSuffix(NO_DECORS_SUFFIX)
+                    hideDecors = true
+                }
+                clean.endsWith(SUFFIX) -> {
+                    clean = clean.removeSuffix(SUFFIX)
+                    alwaysUnlocked = true
+                }
+                clean.endsWith(NO_CUTOUT_SUFFIX) -> {
+                    clean = clean.removeSuffix(NO_CUTOUT_SUFFIX)
+                    noCutout = true
+                }
+                else -> break
+            }
         }
-        if (clean.endsWith(SUFFIX)) {
-            clean = clean.removeSuffix(SUFFIX)
-            alwaysUnlocked = true
-        }
-        if (clean.endsWith(NO_DECORS_SUFFIX)) {
-            clean = clean.removeSuffix(NO_DECORS_SUFFIX)
-            hideDecors = true
-        }
-        return DisplayOptions(clean, alwaysUnlocked, hideDecors)
+        return DisplayOptions(clean, alwaysUnlocked, hideDecors, noCutout)
     }
 
     /** The display's real name, and whether it asks for the lock flag. */

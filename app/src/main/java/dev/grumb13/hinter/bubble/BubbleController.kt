@@ -1,6 +1,7 @@
 package dev.grumb13.hinter.bubble
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -35,6 +36,7 @@ import dev.grumb13.hinter.lib.MediaCore
 import dev.grumb13.hinter.lib.PackageManagerHelper
 import dev.grumb13.hinter.model.AppItem
 import dev.grumb13.hinter.services.ExtendService
+import dev.grumb13.hinter.services.IOrientationListener
 import dev.grumb13.hinter.services.IRootService
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -213,11 +215,18 @@ class BubbleController(
     private var activeDialog: AlertDialog? = null
     // 1.7.0: a var - made again when the screen's density changes ([rebuildWindows]).
     // Every collaborator reaches it through a lambda, so they follow the new one.
+    private val blackHintShown = mutableSetOf<String>()
     private var expanded = newExpanded()
 
     private fun newExpanded() = ExpandedWindow(ctx, wm, this).also { w ->
         w.applyLook(look, palette)
         w.trace = { log(it) }
+        // A black intro is not evidence of DRM. Never move or restart the app automatically.
+        w.drewOnlyBlack = { key ->
+            if (shownKey == key && isGameApp(key) == false && blackHintShown.add(key)) {
+                toast(ctx.getString(R.string.bubble_black_video_hint))
+            }
+        }
         w.drewNothing = { key ->
             core?.virtualDisplayIds?.get(key)?.let { id ->
                 displayMonitor.diagnoseDisplay(key, id, "drew nothing")
@@ -237,6 +246,32 @@ class BubbleController(
     private var shownKey: String? = null
     private var panelSurface: Surface? = null
     private var pickerOpen = false
+    // Beta3: task-orientation requests for the shown non-game (main thread only).
+    private val orientationPolicy = AutoOrientationPolicy()
+    private var orientationListener: IOrientationListener? = null
+    private var orientationListenerDisplayId: Int? = null
+    // Option A: bounded async confirmation of manual orientation changes. Every
+    // later manual/reset/session/display change bumps the sequence, so stale
+    // checks fail closed before and after the off-main window diagnostic.
+    private var manualOrientationSeq = 0L
+    private val pendingManualOrientationChecks = ArrayList<Runnable>()
+    /** One-shot refresh of an open app menu when rejected-manual lock evidence expires. */
+    private var appMenuLockExpiry: Runnable? = null
+
+    private data class ManualOrientationCheckState(
+        val seq: Long,
+        val pkg: String,
+        val session: BubbleSession,
+        val sessionId: Long,
+        val displayId: Int,
+        /** Top-activity key observed when the manual attempt started; null = unknown. */
+        val activity: String?,
+        val wanted: DisplaySpec,
+        val landscape: Boolean,
+        val attempt: Int = 0,
+        val letterboxConfirmations: Int = 0,
+        val startedAtMs: Long = SystemClock.uptimeMillis()
+    )
     // Apps whose close is still clearing their tasks on io (main thread only).
     private val pendingExit = HashSet<String>()
     // Written on main, read from io/wakeIo tasks (rehome poll, moveToFront wait).
@@ -308,18 +343,25 @@ class BubbleController(
         isShutDown = { isShutDown },
         shownKey = { shownKey },
         hideSystemDecors = ::shouldHideSystemDecors,
+        dropCutout = ::shouldDropCutout,
         homePackages = { homePackages },
         endGesture = { touchInjector.endGesture(it) },
         coverContent = { expanded.coverContent() },
-        parkForRehome = { key -> park(key, hidden = false) },
+        parkForRehome = { key -> park(key, hidden = key != shownKey) },
         setAwakeSwitch = { on, animate -> expanded.setAwake(on, animate = animate) },
         reshowIfVisible = { s ->
             if (shownKey == s.pkg && expanded.isShowing && !pickerOpen && !expanded.inBar) {
-                expanded.showApp(s, prefs.appPanelSize(s.pkg))
+                showSession(s)
             }
         },
         refreshRings = { refreshRings() },
-        onDisplayRehomed = { oldId, newId, key -> displayMonitor.onDisplayRehomed(oldId, newId, key) },
+        onDisplayRehomed = { oldId, newId, key ->
+            displayMonitor.onDisplayRehomed(oldId, newId, key)
+            main.post {
+                invalidateManualOrientationCheck()
+                if (key == shownKey) startOrientationWatch(key)
+            }
+        },
         logWindowsOn = ::logWindowsOn,
         relaunchOnDisplay = ::relaunchOnDisplay,
         log = ::log
@@ -356,6 +398,7 @@ class BubbleController(
         shownKey = { shownKey },
         clearShownIfMatches = { key ->
             if (shownKey == key) {
+                detachOrientationWatch(restore = false, why = "the app left the bubble")
                 shownKey = null
                 panelSurface = null
             }
@@ -471,6 +514,7 @@ class BubbleController(
     fun shutdown() {
         isShutDown = true
         running = false
+        detachOrientationWatch(restore = false, why = "the bubble shut down")
         // 1.7.0: like closeAll - the shown app's display leaves the panel's surface
         // before the panel goes, so it never draws into an abandoned one.
         shownKey?.let { park(it, hidden = false) }
@@ -576,7 +620,8 @@ class BubbleController(
         cancelAllPendingFpsCaps()
         awakeManager.clearRecoveryHistory()
         touchInjector.endGesture("all apps closed")
-        fullScreenHandoff.resetState()
+        fullScreenHandoff.resetState(finishPendingMoves = true)
+        detachOrientationWatch(restore = false, why = "all apps closed")
         // T8: park the shown app and stop every display BEFORE tearing down the panel surface.
         shownKey?.let { park(it, hidden = false) }
         all.forEach { s ->
@@ -602,6 +647,7 @@ class BubbleController(
     fun onEngineLost() {
         val had = registry.size
         engineSettled = false
+        detachOrientationWatch(restore = false, why = "the root process was lost")
         dismissActiveDialog()
         cancelPendingAdd("the root process was lost")
         cancelAllPendingFpsCaps()
@@ -645,7 +691,13 @@ class BubbleController(
     /** Lab 7b: whether the bubble displays come back on with the main screen. */
     fun onScreenOn() = displayMonitor.onScreenOn()
 
-    fun onUnlocked() = displayMonitor.onUnlocked()
+    fun onUnlocked() {
+        displayMonitor.onUnlocked()
+        if (orientationPolicy.clearLockEvidence()) {
+            log("orientation lock evidence cleared: screen unlocked")
+            shownKey?.let { refreshOpenAppMenu(it) }
+        }
+    }
 
     /** Lab 8c: the rings and stripes are read again (the screen is on). */
     private fun resumeRings() {
@@ -814,6 +866,7 @@ class BubbleController(
         shownKey?.let { park(it) }
         shownKey = null
         pickerOpen = false
+        detachOrientationWatch(restore = true, why = "the panel closed")
         // Lab 8: the bar (and a panel, if open) slides back into the handle,
         // which shows again as it arrives and gives a little bounce.
         expanded.hide(
@@ -850,6 +903,7 @@ class BubbleController(
         shownKey?.let { park(it) }
         shownKey = null
         pickerOpen = false
+        detachOrientationWatch(restore = true, why = "the panel closed to the bar")
         expanded.closeToBar()
         log("panel closed - the bar stays")
         refreshRings()
@@ -917,6 +971,7 @@ class BubbleController(
             park(prev)
         }
         shownKey = key
+        if (prev != null && prev != key) detachOrientationWatch(restore = true, why = "switched to $key")
         registry.markShown(key)
         // 1.6.5: full speed when shown, unless "When the phone is hot" applies.
         cancelPendingFpsCap(key)
@@ -926,7 +981,7 @@ class BubbleController(
         main.removeCallbacks(barHide)
         expanded.setAwake(prefs.isAwake(key))
         expanded.setAwakeAvailable(!awakeManager.sharesPhoneGroup)
-        expanded.showApp(s, prefs.appPanelSize(key))
+        showSession(s)
         expanded.setRestartVisible(displayMonitor.isStalled(key))
         if (checkAlive) verifyAlive(s)
         checkBottomBar(key)
@@ -940,6 +995,7 @@ class BubbleController(
         touchInjector.endGesture("the app picker opened")
         shownKey?.let { park(it) }
         shownKey = null
+        detachOrientationWatch(restore = true, why = "the app picker opened")
         pickerOpen = true
         expanded.showPicker(full = registry.isFull, panelSize = prefs.pickerPanelSize)
         if (!registry.isFull) {
@@ -1034,7 +1090,11 @@ class BubbleController(
         val id = c.virtualDisplayIds[key] ?: throw RuntimeException("Virtual display for $key not found")
         val svc = ExtendService.svc ?: return "not connected to Shizuku"
         return if (svc.updateVirtualDisplaySurfaceChecked(id, surface)) null
-        else "display $id is gone in the root process"
+        else {
+            // Only a definitive negative reply invalidates the mapping, not an IPC failure.
+            c.virtualDisplayIds.remove(key, id)
+            "display $id is gone in the root process"
+        }
     }
 
     private fun stopKeepAlive(s: BubbleSession) {
@@ -1316,6 +1376,8 @@ class BubbleController(
         val c = core
         if (c == null || ExtendService.svc == null || !engineSettled) {
             fail("Not connected to Shizuku yet. Try again in a moment.")
+            if (c?.virtualDisplayIds?.get(key) == null) dropSession(s, destroyDisplay = false)
+            else collapse()
             return
         }
         panelSurface = surface
@@ -1324,39 +1386,43 @@ class BubbleController(
         // (a no-op, without any shell call, when Hinter did not mute it).
         applySound(key, shown = true)
         if (c.virtualDisplayIds.containsKey(key)) {
+            val displayId = c.virtualDisplayIds[key]
             try {
                 val miss = repointSurface(c, key, surface)
                 if (miss != null) {
                     log("$key -> panel NOT done: $miss")
                     toast("Could not show ${s.label}: $miss")
-                    collapse()
+                    if (!c.virtualDisplayIds.containsKey(key)) dropSession(s, destroyDisplay = false)
+                    else collapse()
                     return
                 }
                 log("$key -> panel")
                 // Lab 7c: the last chance before a black panel.
-                c.virtualDisplayIds[key]?.let { id -> displayMonitor.wakeDisplay(key, id, "opening the panel") }
-                expanded.onAppPlaced(key)
+                displayId?.let { id -> displayMonitor.wakeDisplay(key, id, "opening the panel") }
+                if (displayId != null) expanded.onAppReattached(key, s.sessionId, displayId)
                 // Only now is the keep-alive consumer free: after a failed
                 // switch the display still draws into it.
                 stopKeepAlive(s)
                 displayMonitor.notePanelStart(key)
+                startOrientationWatch(key)
             } catch (e: Exception) {
                 log("showing $key failed: ${e.javaClass.simpleName}: ${e.message}")
                 toast("Could not show ${s.label}: ${e.javaClass.simpleName}")
+                collapse()
             }
             return
         }
         val awake = prefs.isAwake(key)
         val hideDecors = shouldHideSystemDecors(key)
-        // Create + launch run here on the main thread (MediaCore -> virtualDisplayReady);
-        // the time is logged with the result, so a slow device shows up in the Logs.
+        val noCutout = shouldDropCutout(key)
+        // Create synchronously while the Surface is owned; launch separately below.
         val createStart = SystemClock.uptimeMillis()
         try {
             // Lab 8 / v1.5.6: anti-sleep requests ALWAYS_UNLOCKED; non-game apps omit
             // system decorations (flag 512) when enabled so Android's taskbar stays hidden
             // while games keep flag 512 for smooth 60 fps frame pacing.
             c.setupVirtualDisplay(ctx, key, surface, s.spec.width, s.spec.height, s.spec.densityDpi,
-                displayName = AwakeDisplayName.of(key, awake, hideDecors))
+                displayName = AwakeDisplayName.of(key, awake, hideDecors, noCutout))
         } catch (e: Exception) {
             log("creating the display for $key threw ${e.javaClass.simpleName}: ${e.message}")
         }
@@ -1372,26 +1438,53 @@ class BubbleController(
                 "state ${state?.let { DisplayDiag.stateName(it) } ?: "not visible to the app"}" +
                 (if (awake) ", anti-sleep on (lock flag asked)" else "") +
                 (if (hideDecors) ", system bar hidden (non-game)" else "") +
-                "; create + launch took $createMs ms")
+                (if (noCutout) ", phone cutout not copied (video)" else "") +
+                "; create took $createMs ms")
+            val service = ExtendService.svc
+            // Track the launch's identity/lifecycle so the panel's cover does not
+            // time out and reveal an app whose launch is still queued behind io work.
+            expanded.onAppLaunchQueued(key, s.sessionId, id)
+            val queued = runIo {
+                if (c.virtualDisplayIds[key] != id || ExtendService.svc !== service) {
+                    main.post { expanded.onAppLaunchFinished(key, s.sessionId, id) }
+                    return@runIo
+                }
+                main.post { expanded.onAppLaunchStarted(key, s.sessionId, id) }
+                val start = SystemClock.uptimeMillis()
+                val result = try {
+                    service?.launchAppOnDisplay(key, id)
+                } catch (e: Exception) {
+                    "Error: ${e.javaClass.simpleName}"
+                }
+                val elapsed = SystemClock.uptimeMillis() - start
+                main.post {
+                    if (isShutDown || registry.get(key) !== s || core !== c ||
+                        c.virtualDisplayIds[key] != id || ExtendService.svc !== service) {
+                        expanded.onAppLaunchFinished(key, s.sessionId, id)
+                        return@post
+                    }
+                    log("launch $key on display $id took $elapsed ms: ${ExtendService.shortError(result)}")
+                    if (result?.startsWith("Launched") != true) {
+                        toast(ctx.getString(R.string.service_launch_failed, key, ExtendService.shortError(result)))
+                        expanded.onAppLaunchFinished(key, s.sessionId, id)
+                    } else {
+                        expanded.onAppPlaced(key, s.sessionId, id)
+                    }
+                    main.postDelayed({
+                        if (!isShutDown && registry.get(key) === s && core?.virtualDisplayIds?.get(key) == id) {
+                            if (shownKey == key) verifyAlive(s)
+                            logWindowsOn(key, id)
+                        }
+                    }, 2500)
+                }
+            }
+            if (!queued) expanded.onAppLaunchFinished(key, s.sessionId, id)
             if (awake) awakeManager.syncAwake("$key got its display")
             // Lab 7c: born into a sleeping group (12/12 08:01, unproven) - wake it.
             displayMonitor.wakeDisplay(key, id, "it was created off")
             displayMonitor.logDisplayGroup(key, id)
             displayMonitor.notePanelStart(key)
-            // Lab 3: the launch (or move) ran inside setupVirtualDisplay and has
-            // returned: from the next frame on the panel shows the app itself.
-            expanded.onAppPlaced(key)
-            // The launch fired by virtualDisplayReady can land wrong on a display
-            // that was created this very moment (the panel then shows the
-            // wallpaper while the app runs elsewhere). Re-check shortly after,
-            // and bring the app onto its display if it is not on top - the same
-            // recovery that picking the app in the picker does.
-            main.postDelayed({
-                if (shownKey == key && registry.get(key) === s) verifyAlive(s)
-                // Only while the display still exists (it is gone after a quick
-                // full screen: "no windows found" was noise).
-                if (core?.virtualDisplayIds?.get(key) == id) logWindowsOn(key, id)
-            }, 2500)
+            startOrientationWatch(key)
         }
     }
 
@@ -1447,6 +1540,10 @@ class BubbleController(
     }
 
     private fun addApp(item: AppItem) {
+        if (!engineSettled || core == null || ExtendService.svc == null) {
+            fail("Not connected to Shizuku yet. Try again in a moment.")
+            return
+        }
         if (item.packageName in pendingExit) {
             // Its close is still clearing its tasks on io: add it once that is done,
             // so the close can never remove the app's new run.
@@ -1482,7 +1579,7 @@ class BubbleController(
         val start = Runnable {
             // T9: commit to registry atomically only if this add is still current and picker is still open.
             val stillValid = gen == addGeneration && !isShutDown && expanded.isShowing && pickerOpen &&
-                !registry.contains(s.pkg) && !registry.isFull
+                engineSettled && core != null && ExtendService.svc != null && !registry.contains(s.pkg) && !registry.isFull
             if (stillValid) {
                 pendingAddPkg = null
                 // v1.4.7: supersede any in-flight move to full screen for this package.
@@ -1742,17 +1839,18 @@ class BubbleController(
     private fun stopAppAndDisplay(pkg: String) {
         val c = core ?: return
         val id = c.virtualDisplayIds.remove(pkg)
+        val owner = ExtendService.svc
         pendingExit += pkg
         val queued = runIo {
             val r = try {
-                ExtendService.svc?.exitTasks(pkg)
+                owner?.takeIf { it === ExtendService.svc }?.exitTasks(pkg)
             } catch (e: Exception) {
                 "Error: ${e.javaClass.simpleName}: ${e.message}"
             }
             main.post {
                 pendingExit.remove(pkg)
                 logging.i("exitTasks $pkg: $r", "Session")
-                if (id != null) main.postDelayed({ runIo { releaseStoppedDisplay(id) } }, STOP_RELEASE_DELAY_MS)
+                if (id != null && owner != null) main.postDelayed({ runIo { releaseStoppedDisplay(owner, id) } }, STOP_RELEASE_DELAY_MS)
             }
         }
         if (!queued) {
@@ -1762,9 +1860,9 @@ class BubbleController(
         }
     }
 
-    private fun releaseStoppedDisplay(id: Int) {
+    private fun releaseStoppedDisplay(owner: IRootService, id: Int) {
         try {
-            ExtendService.svc?.destroyVirtualDisplay(id)
+            owner.destroyVirtualDisplay(id)
         } catch (e: Exception) {
             main.post { log("releasing display $id failed: ${e.javaClass.simpleName}: ${e.message}") }
         }
@@ -1802,6 +1900,7 @@ class BubbleController(
             shownKey = null
             panelSurface = null
         }
+        if (wasShown) detachOrientationWatch(restore = false, why = "the app was closed")
         if (destroyDisplay) {
             try {
                 if (stopApp) stopAppAndDisplay(s.pkg) else core?.fullScreen(s.pkg)
@@ -1839,16 +1938,24 @@ class BubbleController(
      * panel showed fades out like a closed one and the next fades in (an app dragged from
      * the bar while another was shown just leaves the row).
      */
-    private fun afterBackgroundMove(key: String, wasShown: Boolean) {
+    private fun afterBackgroundMove(key: String, wasShown: Boolean, rowDrop: Boolean) {
         val next = registry.mostRecent()
-        if (!prefs.dragAwayShowsNext || next == null || expanded.isHiding) {
+        val showNext = prefs.dragAwayShowsNext
+        if ((!rowDrop && !showNext) || next == null || expanded.isHiding) {
             collapse()
+            return
+        }
+        if (rowDrop && wasShown && !showNext) {
+            expanded.setRow(registry.ordered(), animate = true)
+            refreshOwnChoices()
+            toBar()
             return
         }
         if (!wasShown) {
             expanded.setRow(registry.ordered(), animate = true)
             refreshOwnChoices()
             expanded.restoreAfterRowDrop()
+            if (expanded.inBar) armBarHide()
             log("$key went to the background - the panel stays")
             // 1.6.7: an open picker still said "the bubble is full" (or listed the app as
             // in the bubble), and + did nothing while it was open: show it again.
@@ -2124,7 +2231,7 @@ class BubbleController(
             log("full-screen drop ignored for $key while anti-sleep display move is in progress")
             return
         }
-        fullScreenHandoff.sendToFullScreen(key)
+        fullScreenHandoff.sendToFullScreen(key, rowDrop = true)
     }
 
     override fun onBackKey(action: Int) {
@@ -2188,7 +2295,7 @@ class BubbleController(
 
     // ---- 1.6.7: an app's own menu (the dock's App button, or a long press in the sidebar) ----
 
-    private fun appMenuState(pkg: String, withSize: Boolean): AppMenuState? {
+    private fun appMenuState(pkg: String, withSize: Boolean, nowMs: Long): AppMenuState? {
         val s = registry.get(pkg) ?: return null
         val game = isGameApp(pkg)
         return AppMenuState(
@@ -2210,7 +2317,8 @@ class BubbleController(
                 put(AppToggle.MUTE, ToggleChoice(prefs.muteHidden, prefs.appToggle(AppToggle.MUTE, pkg)))
             },
             landscape = s.spec.isLandscape,
-            ownOrientation = prefs.appLandscape(pkg) != null
+            ownOrientation = prefs.appLandscape(pkg) != null,
+            lockedLandscape = orientationPolicy.lockedLandscape(pkg, nowMs)
         )
     }
 
@@ -2221,14 +2329,23 @@ class BubbleController(
 
     override fun onAppMenuTap() {
         val key = shownKey ?: return
-        if (expanded.hideAppMenu()) return
-        val state = appMenuState(key, withSize = true) ?: return
+        orientationPolicy.cancelTryAnyway()
+        if (expanded.hideAppMenu()) {
+            cancelAppMenuLockExpiry()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val state = appMenuState(key, withSize = true, nowMs = now) ?: return
         expanded.showAppMenu(state, anchorKey = null)
+        scheduleAppMenuLockExpiry(key, now)
     }
 
     override fun onRowLongPress(key: String) {
-        val state = appMenuState(key, withSize = false) ?: return
+        orientationPolicy.cancelTryAnyway()
+        val now = SystemClock.uptimeMillis()
+        val state = appMenuState(key, withSize = false, nowMs = now) ?: return
         expanded.showAppMenu(state, anchorKey = key)
+        scheduleAppMenuLockExpiry(key, now)
     }
 
     override fun onAppMenuPick(pkg: String, kind: FpsPolicy.Kind, value: Int?) {
@@ -2251,16 +2368,23 @@ class BubbleController(
     }
 
     override fun onAppMenuReset(pkg: String) {
+        invalidateManualOrientationCheck()
+        if (orientationPolicy.clearLockEvidence(pkg)) log("orientation lock evidence cleared: reset in the app menu")
         prefs.clearAppFps(pkg)
         prefs.setAppScale(pkg, null)
         AppToggle.entries.forEach { prefs.setAppToggle(it, pkg, null) }
         val ownOrientation = prefs.appLandscape(pkg) != null
+        if (ownOrientation) {
+            detachOrientationWatch(restore = false, why = "orientation reset in the app menu", onlyPkg = pkg)
+        }
         prefs.setAppLandscape(pkg, null)
         onAppFpsChanged(pkg)
         applySound(pkg, shown = pkg == shownInPanel())
         refreshPanelPower()
-        // Back to the orientation its manifest asks for.
-        if (ownOrientation) rotate(pkg, manifestLandscape(pkg))
+        // Back to what its manifest asks for (non-games only; games keep their
+        // last actual runtime orientation and are never restored to a baseline).
+        if (ownOrientation && isGameApp(pkg) != true) rotate(pkg, manifestLandscape(pkg))
+        if (pkg == shownKey) startOrientationWatch(pkg)
         afterAppMenuChange(pkg)
     }
 
@@ -2275,10 +2399,363 @@ class BubbleController(
     }
 
     override fun onAppMenuOrientation(pkg: String, landscape: Boolean) {
+        // Beta9 live-evidence preflight: revalidate the current screen for every manual tap.
+        // A tap on the locked shape must not disable automatic follow and disarms any offer.
+        val now = SystemClock.uptimeMillis()
+        if (orientationPolicy.lockedLandscape(pkg, now) == landscape) {
+            orientationPolicy.cancelTryAnyway(pkg)
+            return
+        }
+        when (val preflight = orientationPolicy.preflightManual(pkg, landscape, now)) {
+            is ManualOrientationDecision.Locked -> {
+                val label = registry.get(pkg)?.label ?: pkg
+                val locked = ctx.getString(if (preflight.landscape) R.string.app_menu_landscape else R.string.app_menu_portrait)
+                val wanted = ctx.getString(if (landscape) R.string.app_menu_landscape else R.string.app_menu_portrait)
+                log("manual orientation for $pkg to ${if (landscape) "landscape" else "portrait"} kept at ${preflight.landscape}: current screen evidence locks it; tap again to try anyway")
+                toast(ctx.getString(R.string.bubble_orientation_try_anyway, label, locked, wanted))
+                return
+            }
+            is ManualOrientationDecision.Bypass -> {
+                log("manual orientation for $pkg to ${if (landscape) "landscape" else "portrait"}: trying anyway after the screen held ${preflight.landscape}; using normal bounded confirmation")
+            }
+            ManualOrientationDecision.Proceed -> {}
+        }
+        // Scope any later rejected-attempt evidence to this exact screen before
+        // the watch is detached for the manual attempt.
+        val id = core?.virtualDisplayIds?.get(pkg)
+        val watch = orientationPolicy.watch()?.takeIf { it.pkg == pkg && it.displayId == id }
+        val screenSession = registry.get(pkg)?.sessionId ?: 0L
+        val screenActivity = watch?.lastActivity
+        // Any manual attempt is newer evidence than a prior lock.
+        orientationPolicy.clearLockEvidence(pkg)
+        // A manual choice cancels an older pending confirmation and detaches
+        // only the watch belonging to this app, never another app's watch.
+        invalidateManualOrientationCheck()
         // 1.7.0: remembered only when the display turned (or already had that shape).
-        if (rotate(pkg, landscape)) prefs.setAppLandscape(pkg, landscape)
-        else registry.get(pkg)?.let { toast("${it.label} could not be turned now") }
+        if (rotate(pkg, landscape)) {
+            // Listener events are posted to main; keep the existing watch if resize fails.
+            detachOrientationWatch(restore = false, why = "manual orientation chosen for $pkg", onlyPkg = pkg)
+            prefs.setAppLandscape(pkg, landscape)
+            // Games keep being watched even with a manual preference: genuine
+            // runtime orientation requests still win. Non-games wait for the
+            // bounded window-shape confirmation before automatic resumes.
+            if (isGameApp(pkg) == true && pkg == shownKey) startOrientationWatch(pkg)
+            scheduleManualOrientationCheck(pkg, landscape, screenSession, screenActivity)
+        } else registry.get(pkg)?.let { toast("${it.label} could not be turned now") }
         afterAppMenuChange(pkg)
+    }
+
+
+    // ---- Beta3: task orientation requests ------------------------------------
+
+    /**
+     * Starts observing orientation requests of [pkg] while it is the shown app.
+     * Shown non-games with a manual preference stay on the manual engine; shown
+     * games are always watched because explicit runtime orientation requests win
+     * over a manual preference and never restore a manifest baseline. Only the
+     * main thread calls this.
+     */
+    private fun startOrientationWatch(pkg: String) {
+        if (isShutDown || !running) return
+        if (pkg != shownKey || !expanded.isShowing || expanded.isHiding || pickerOpen || fullScreenHandoff.isBusy) return
+        val existing = orientationPolicy.watch()
+        val game = isGameApp(pkg)
+        if (game == null) {
+            if (existing?.pkg == pkg) detachOrientationWatch(restore = false, why = "unknown app type", onlyPkg = pkg)
+            log("auto orientation: $pkg kind unknown - not watched")
+            return
+        }
+        val manual = prefs.appLandscape(pkg)
+        if (!game && manual != null) {
+            if (existing?.pkg == pkg) {
+                detachOrientationWatch(restore = false, why = "manual orientation wins", onlyPkg = pkg)
+            }
+            log("auto orientation: $pkg has its own orientation choice - manual preference wins")
+            return
+        }
+        val displayId = core?.virtualDisplayIds?.get(pkg) ?: return
+        if (existing != null && existing.pkg == pkg && existing.displayId == displayId && existing.isGame == game) return
+        if (existing != null && existing.pkg == pkg && existing.isGame == game) {
+            // Anti-sleep moved the display: keep the temporary state and watchdog on the new id.
+            unregisterOrientationListener(existing)
+            val rebound = orientationPolicy.rebindDisplay(existing.generation, displayId) ?: return
+            if (registerOrientationListener(rebound)) {
+                log("auto orientation: $pkg followed to display $displayId")
+            } else {
+                orientationPolicy.end(rebound.generation, restore = false)
+            }
+            return
+        }
+        if (existing != null && existing.pkg == pkg) {
+            detachOrientationWatch(restore = false, why = "app kind changed", onlyPkg = pkg)
+        }
+        if (existing != null) detachOrientationWatch(restore = true, why = "another app is shown")
+        val s = registry.get(pkg) ?: return
+        val start = orientationPolicy.begin(
+            pkg = pkg,
+            displayId = displayId,
+            game = game,
+            manualLandscape = manual,
+            baselineLandscape = manifestLandscape(pkg),
+            currentLandscape = s.spec.isLandscape,
+            sessionId = s.sessionId
+        )
+        when (start) {
+            is WatchStart.Started -> {
+                if (registerOrientationListener(start.watch)) {
+                    if (start.watch.isGame) {
+                        log("auto orientation: watching runtime orientation for game $pkg on display $displayId")
+                    } else {
+                        log("auto orientation: watching task orientation for $pkg on display $displayId")
+                    }
+                } else {
+                    orientationPolicy.end(start.watch.generation, restore = false)
+                }
+            }
+            is WatchStart.Skipped -> log("auto orientation: $pkg not watched (${start.reason.name.lowercase(Locale.ROOT)})")
+        }
+    }
+
+    /** Registers the backend watch; false keeps the existing orientation engine. */
+    private fun registerOrientationListener(watch: OrientationWatch): Boolean {
+        val listener = object : IOrientationListener.Stub() {
+            override fun onOrientation(displayId: Int, orientation: Int) {
+                main.post { onTaskOrientation(watch.generation, watch.pkg, displayId, orientation) }
+            }
+
+            override fun onTopActivity(displayId: Int, packageName: String, activityName: String) {
+                main.post {
+                    onTaskTopActivity(watch.generation, watch.pkg, displayId, packageName, activityName)
+                }
+            }
+        }
+        val svc = ExtendService.svc
+        val accepted = try {
+            svc != null && svc.watchOrientation(watch.displayId, listener)
+        } catch (e: Exception) {
+            log("orientation watch for ${watch.pkg} failed: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
+        if (!accepted) {
+            val why = if (svc == null) "not connected to Shizuku" else "the service refused"
+            log("orientation watch unavailable for ${watch.pkg} on display ${watch.displayId} ($why) - fallback to the existing orientation engine")
+            return false
+        }
+        orientationListener = listener
+        orientationListenerDisplayId = watch.displayId
+        return true
+    }
+
+    private fun unregisterOrientationListener(@Suppress("UNUSED_PARAMETER") watch: OrientationWatch? = null) {
+        val id = orientationListenerDisplayId
+        val listener = orientationListener
+        orientationListener = null
+        orientationListenerDisplayId = null
+        if (id == null || listener == null) return
+        try {
+            val removed = ExtendService.svc?.watchOrientation(id, null)
+            if (removed == false) log("orientation watch for display $id was not removed by the service")
+        } catch (e: Exception) {
+            log("orientation watch for display $id could not be removed: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * Stops watching the current app. [restore] true (panel closed or switched)
+     * puts an automatic temporary shape back to its manifest baseline; false is
+     * used for close/shutdown and manual choices.
+     */
+    private fun detachOrientationWatch(restore: Boolean, why: String, onlyPkg: String? = null) {
+        val active = orientationPolicy.watch()
+        if (onlyPkg != null && active?.pkg != onlyPkg) return
+        invalidateManualOrientationCheck()
+        if (active == null) {
+            if (orientationListener != null) unregisterOrientationListener()
+            return
+        }
+        unregisterOrientationListener(active)
+        when (val end = orientationPolicy.end(active.generation, restore)) {
+            is WatchEnd.Restore -> {
+                log("auto orientation: ${end.pkg} left the panel ($why) - restoring ${if (end.landscape) "landscape" else "portrait"}")
+                restoreTemporaryOrientation(end)
+            }
+            is WatchEnd.Stopped -> {
+                val detail = when (end.reason) {
+                    OrientationSkip.RESTORE_DISABLED -> "restore not needed"
+                    OrientationSkip.NO_TEMPORARY_CHANGE -> "no temporary change"
+                    OrientationSkip.GAME_KEEPS_SHAPE -> "game keeps its runtime shape"
+                    else -> end.reason.name.lowercase(Locale.ROOT)
+                }
+                log("auto orientation: stopped watching ${end.pkg} ($why; $detail)")
+            }
+            WatchEnd.None -> {}
+        }
+    }
+
+    /** Puts a temporary automatic turn back to the manifest shape. Never writes Prefs. */
+    private fun restoreTemporaryOrientation(end: WatchEnd.Restore) {
+        if (isShutDown) return
+        if (isGameApp(end.pkg) == true) {
+            log("auto orientation: ${end.pkg} is a game - runtime shape kept, no baseline restore")
+            return
+        }
+        if (prefs.appLandscape(end.pkg) != null) {
+            log("auto orientation: ${end.pkg} now has a manual choice - temporary shape not restored")
+            return
+        }
+        if (registry.get(end.pkg) == null) return
+        val svc = ExtendService.svc
+        val displayId = core?.virtualDisplayIds?.get(end.pkg)
+        if (svc == null || displayId == null) {
+            log("auto orientation: ${end.pkg} temporary shape not restored - its display is gone")
+            return
+        }
+        if (awakeManager.isRehoming(end.pkg) || fullScreenHandoff.isBusy) {
+            log("auto orientation: ${end.pkg} temporary shape not restored - the app is moving")
+            return
+        }
+        val restored = rotate(end.pkg, end.landscape, auto = true)
+        if (restored) {
+            log("auto orientation: ${end.pkg} display $displayId restored to ${if (end.landscape) "landscape" else "portrait"}")
+        } else {
+            log("auto orientation: ${end.pkg} temporary shape could not be restored")
+        }
+    }
+
+    /** Binder callback posted to main: validate the watch, then turn through the existing rotate engine. */
+    private fun onTaskOrientation(generation: Long, pkg: String, displayId: Int, orientation: Int) {
+        if (isShutDown) return
+        val watch = orientationPolicy.watch()
+        if (watch == null) {
+            log("orientation request for $pkg display $displayId ignored: no watch is active")
+            return
+        }
+        if (watch.generation != generation || watch.displayId != displayId || watch.pkg != pkg) {
+            log("stale orientation request for $pkg display $displayId ignored (watching ${watch.pkg} display ${watch.displayId})")
+            return
+        }
+        if (watch.pkg != shownKey || !expanded.isShowing || expanded.isHiding || pickerOpen) {
+            log("orientation request for ${watch.pkg} ignored: it is no longer shown")
+            detachOrientationWatch(restore = true, why = "the app is no longer shown")
+            return
+        }
+        if (!watch.isGame && prefs.appLandscape(watch.pkg) != null) {
+            log("orientation request for ${watch.pkg} ignored: manual orientation wins")
+            detachOrientationWatch(restore = false, why = "manual orientation wins", onlyPkg = watch.pkg)
+            return
+        }
+        if (awakeManager.isRehoming(watch.pkg) || fullScreenHandoff.isBusy) {
+            log("orientation request for ${watch.pkg} ignored: the app is moving")
+            return
+        }
+        val lockedBefore = orientationPolicy.lockedLandscape(watch.pkg, SystemClock.uptimeMillis())
+        val step = orientationPolicy.onOrientation(generation, displayId, orientation, SystemClock.uptimeMillis())
+        when (step) {
+            is OrientationStep.Ignored -> log(
+                "orientation request for ${watch.pkg} (display $displayId, orientation $orientation) ignored: ${step.reason.name.lowercase(Locale.ROOT)}"
+            )
+            is OrientationStep.Turn -> {
+                val ok = try {
+                    rotate(step.watch.pkg, step.landscape, auto = true)
+                } catch (e: Exception) {
+                    log("auto orientation for ${step.watch.pkg} failed: ${e.javaClass.simpleName}: ${e.message}")
+                    false
+                }
+                orientationPolicy.onTurnResult(generation, ok, SystemClock.uptimeMillis())
+                if (ok) {
+                    log("auto orientation: ${step.watch.pkg} requested ${if (step.landscape) "landscape" else "portrait"} (display $displayId, orientation $orientation)")
+                } else {
+                    log("auto orientation: ${step.watch.pkg} request could not be applied (display $displayId, orientation $orientation)")
+                }
+            }
+        }
+        if (lockedBefore != orientationPolicy.lockedLandscape(watch.pkg, SystemClock.uptimeMillis())) refreshOpenAppMenu(watch.pkg)
+    }
+
+    /**
+     * Beta4: event-driven top activity change on the watched display. On Pixel
+     * (e.g. Netflix) Back from a landscape video activity to a portrait home
+     * activity sends no orientation request; the stack change + top activity
+     * identifies the return. Same validation and filters as [onTaskOrientation]:
+     * games and manual preferences are never touched.
+     */
+    private fun onTaskTopActivity(
+        generation: Long,
+        pkg: String,
+        displayId: Int,
+        topPackage: String,
+        topActivity: String
+    ) {
+        if (isShutDown) return
+        val watch = orientationPolicy.watch() ?: return
+        if (watch.generation != generation || watch.displayId != displayId || watch.pkg != pkg) return
+        if (topPackage != watch.pkg || topActivity.isEmpty()) return
+        if (watch.pkg != shownKey || !expanded.isShowing || expanded.isHiding || pickerOpen) {
+            log("top activity for ${watch.pkg} ignored: it is no longer shown")
+            detachOrientationWatch(restore = true, why = "the app is no longer shown")
+            return
+        }
+        if (!watch.isGame && prefs.appLandscape(watch.pkg) != null) {
+            log("top activity for ${watch.pkg} ignored: manual orientation wins")
+            detachOrientationWatch(restore = false, why = "manual orientation wins", onlyPkg = watch.pkg)
+            return
+        }
+        if (awakeManager.isRehoming(watch.pkg) || fullScreenHandoff.isBusy) {
+            log("top activity for ${watch.pkg} ignored: the app is moving")
+            return
+        }
+        val declared = declaredOrientation(watch.pkg, topActivity)
+        val step = orientationPolicy.onTopActivity(
+            generation, displayId, topPackage, topActivity, declared
+        )
+        when (step) {
+            is OrientationStep.Ignored -> {
+                if (step.reason != OrientationSkip.SAME_ACTIVITY) {
+                    log(
+                        "top activity ${topActivity.substringAfterLast('.')} for ${watch.pkg} " +
+                            "(display $displayId, orientation $declared) ignored: ${step.reason.name.lowercase(Locale.ROOT)}"
+                    )
+                }
+            }
+            is OrientationStep.Turn -> {
+                val ok = try {
+                    rotate(step.watch.pkg, step.landscape, auto = true)
+                } catch (e: Exception) {
+                    log("auto orientation for ${step.watch.pkg} failed: ${e.javaClass.simpleName}: ${e.message}")
+                    false
+                }
+                orientationPolicy.onTurnResult(generation, ok, SystemClock.uptimeMillis())
+                if (ok) {
+                    log(
+                        "auto orientation: ${step.watch.pkg} top activity ${topActivity.substringAfterLast('.')} " +
+                            "turned display $displayId to ${if (step.landscape) "landscape" else "portrait"}"
+                    )
+                } else {
+                    log(
+                        "auto orientation: ${step.watch.pkg} top activity could not be applied " +
+                            "(display $displayId, orientation $declared)"
+                    )
+                }
+            }
+        }
+        val changed = when (step) {
+            is OrientationStep.Turn -> true
+            is OrientationStep.Ignored ->
+                step.reason != OrientationSkip.SAME_ACTIVITY && step.reason != OrientationSkip.GAME
+        }
+        if (changed) refreshOpenAppMenu(watch.pkg)
+    }
+
+    /** Declared screenOrientation of one activity, or UNSPECIFIED when it cannot be read. */
+    private fun declaredOrientation(pkg: String, activity: String): Int = try {
+        val full = when {
+            activity.startsWith(".") -> pkg + activity
+            !activity.contains('.') -> "$pkg.$activity"
+            else -> activity
+        }
+        ctx.packageManager.getActivityInfo(ComponentName(pkg, full), 0).screenOrientation
+    } catch (_: Exception) {
+        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     /**
@@ -2287,7 +2764,8 @@ class BubbleController(
      * shape, like a phone turned on its side). The panel gets a fresh picture of the
      * new size, a hidden app a new keep-alive reader. Main thread.
      */
-    private fun rotate(pkg: String, landscape: Boolean): Boolean {
+    private fun rotate(pkg: String, landscape: Boolean, auto: Boolean = false): Boolean {
+        invalidateManualOrientationCheck()
         val s = registry.get(pkg) ?: return false
         if (s.spec.isLandscape == landscape) return true
         val c = core
@@ -2322,18 +2800,23 @@ class BubbleController(
         }
         val before = s.spec
         s.spec = turned
-        log("$pkg turned to ${if (landscape) "landscape" else "portrait"}: display $id now ${turned.width}x${turned.height}")
+        log("$pkg ${if (auto) "auto-turned" else "turned"} to ${if (landscape) "landscape" else "portrait"}: display $id now ${turned.width}x${turned.height}")
         repicture(s, shown)
         // 1.7.0: the resize answers nothing and does nothing when the helper process no
         // longer holds the display - look at its size once the change has reached us.
-        main.postDelayed({ checkTurn(pkg, id, turned, before) }, TURN_CHECK_MS)
+        main.postDelayed({ checkTurn(pkg, id, turned, before, auto) }, TURN_CHECK_MS)
         return true
     }
 
     /** After [s]'s size changed: a fresh panel picture, or a hidden app's reader of the new size. */
+    private fun showSession(s: BubbleSession) {
+        val rotate = prefs.videoMode == VideoMode.ROTATE_WITHIN_PANEL && isGameApp(s.pkg) == false
+        expanded.showApp(s, prefs.appPanelSize(s.pkg), rotate)
+    }
+
     private fun repicture(s: BubbleSession, shown: Boolean) {
         if (shown) {
-            expanded.showApp(s, prefs.appPanelSize(s.pkg))
+            showSession(s)
         } else if (s.keepAlive != null) {
             // A hidden app draws into a reader of the old size: give it one of the new size.
             val old = s.keepAlive
@@ -2343,7 +2826,7 @@ class BubbleController(
         }
     }
 
-    private fun checkTurn(pkg: String, id: Int, wanted: DisplaySpec, before: DisplaySpec) {
+    private fun checkTurn(pkg: String, id: Int, wanted: DisplaySpec, before: DisplaySpec, auto: Boolean = false) {
         val s = registry.get(pkg) ?: return
         if (s.spec != wanted || core?.virtualDisplayIds?.get(pkg) != id) return
         val size = displayMonitor.sizeOf(id)
@@ -2351,11 +2834,16 @@ class BubbleController(
             TurnCheck.Result.TOOK -> {}
             TurnCheck.Result.UNKNOWN -> log("turning $pkg not confirmed: display $id is ${size?.let { "${it.first}x${it.second}" } ?: "not readable"}")
             TurnCheck.Result.DID_NOT -> {
-                log("turning $pkg did not take: display $id is still ${before.width}x${before.height} - back to that")
+                invalidateManualOrientationCheck()
+                log("${if (auto) "auto-turning" else "turning"} $pkg did not take: display $id is still ${before.width}x${before.height} - back to that")
                 s.spec = before
+                orientationPolicy.onShapeChanged(pkg, id, before.isLandscape, SystemClock.uptimeMillis())
+                if (auto) refreshOpenAppMenu(pkg)
                 // Remember the shape it really has (none = what its manifest asks for).
-                if (prefs.appLandscape(pkg) == wanted.isLandscape) {
+                // Automatic turns never write a manual preference.
+                if (!auto && prefs.appLandscape(pkg) == wanted.isLandscape) {
                     prefs.setAppLandscape(pkg, before.isLandscape.takeUnless { it == manifestLandscape(pkg) })
+                    if (pkg == shownKey && prefs.appLandscape(pkg) == null) startOrientationWatch(pkg)
                     afterAppMenuChange(pkg)
                 }
                 val shown = pkg == shownKey && panelSurface != null
@@ -2373,7 +2861,7 @@ class BubbleController(
                     panelSurface = null
                 }
                 repicture(s, shown)
-                toast("${s.label} could not be turned")
+                if (!auto) toast("${s.label} could not be turned")
             }
         }
     }
@@ -2382,9 +2870,217 @@ class BubbleController(
     // 1.7.0: the shape only - no "resolution in the bubble" log line or package scan per Reset.
     private fun manifestLandscape(pkg: String): Boolean = fullSpecFor(pkg, own = false).isLandscape
 
+    // ---- Option A: manual orientation confirmation ---------------------------
+
+    /** Cancels pending manual-orientation checks; any older callback becomes stale. */
+    private fun invalidateManualOrientationCheck() {
+        manualOrientationSeq++
+        if (pendingManualOrientationChecks.isEmpty()) return
+        pendingManualOrientationChecks.forEach { main.removeCallbacks(it) }
+        pendingManualOrientationChecks.clear()
+    }
+
+    /**
+     * Starts a bounded asynchronous confirmation after a manual orientation
+     * choice. Only manual changes schedule this; automatic turns never do.
+     */
+    private fun scheduleManualOrientationCheck(
+        pkg: String,
+        landscape: Boolean,
+        sessionId: Long = 0L,
+        activity: String? = null
+    ) {
+        val s = registry.get(pkg) ?: return
+        val id = core?.virtualDisplayIds?.get(pkg) ?: return
+        if (s.spec.isLandscape != landscape) return
+        postManualOrientationCheck(
+            ManualOrientationCheckState(
+                seq = manualOrientationSeq,
+                pkg = pkg,
+                session = s,
+                sessionId = sessionId,
+                displayId = id,
+                activity = activity,
+                wanted = s.spec,
+                landscape = landscape
+            ),
+            MANUAL_CHECK_FIRST_DELAY_MS
+        )
+    }
+
+    private fun manualCheckCurrent(state: ManualOrientationCheckState): Boolean {
+        if (isShutDown || !running) return false
+        if (state.seq != manualOrientationSeq) return false
+        if (registry.get(state.pkg) !== state.session) return false
+        if (core?.virtualDisplayIds?.get(state.pkg) != state.displayId) return false
+        if (state.session.spec != state.wanted) return false
+        if (prefs.appLandscape(state.pkg) != state.landscape) return false
+        if (awakeManager.isRehoming(state.pkg) || fullScreenHandoff.isBusy) return false
+        return true
+    }
+
+    private fun postManualOrientationCheck(state: ManualOrientationCheckState, delayMs: Long) {
+        if (!manualCheckCurrent(state)) return
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            pendingManualOrientationChecks.remove(runnable)
+            if (!manualCheckCurrent(state)) return@Runnable
+            val queued = runShell {
+                val readStart = SystemClock.uptimeMillis()
+                val output = try {
+                    ExtendService.svc?.describeDisplayWindows(state.displayId)
+                } catch (e: Exception) {
+                    "Error: ${e.javaClass.simpleName}: ${e.message}"
+                }
+                val readMs = SystemClock.uptimeMillis() - readStart
+                main.post {
+                    if (!manualCheckCurrent(state)) return@post
+                    log("manual orientation ${state.pkg} check ${state.attempt + 1}: window read ${readMs} ms, elapsed ${SystemClock.uptimeMillis() - state.startedAtMs} ms")
+                    onManualOrientationCheckResult(state, output)
+                }
+            }
+            if (!queued) log("manual orientation check for ${state.pkg} could not be queued")
+        }
+        pendingManualOrientationChecks.add(runnable)
+        main.postDelayed(runnable, delayMs)
+    }
+
+    private fun onManualOrientationCheckResult(state: ManualOrientationCheckState, output: String?) {
+        val w = state.wanted.width
+        val h = state.wanted.height
+        when (val result = OrientationWindowCheck.evaluate(output ?: "", state.landscape, w, h)) {
+            is OrientationWindowCheck.Result.Matches -> {
+                val f = result.frame
+                log(
+                    "manual orientation of ${state.pkg} confirmed on display ${state.displayId}: " +
+                        "app window ${f.width}x${f.height} matches ${if (state.landscape) "landscape" else "portrait"} ${w}x$h"
+                )
+            }
+            is OrientationWindowCheck.Result.Letterboxed -> {
+                val f = result.frame
+                val confirmations = state.letterboxConfirmations + 1
+                log(
+                    "manual orientation check for ${state.pkg} on display ${state.displayId}: " +
+                        "app window ${f.name} [${f.left},${f.top}][${f.right},${f.bottom}] " +
+                        "(${f.width}x${f.height}) is letterboxed inside ${w}x$h " +
+                        "(check $confirmations/$MANUAL_CHECK_CONFIRMATIONS)"
+                )
+                if (confirmations >= MANUAL_CHECK_CONFIRMATIONS) {
+                    rejectManualOrientation(state, f)
+                } else {
+                    continueManualOrientationCheck(
+                        state.copy(attempt = state.attempt + 1, letterboxConfirmations = confirmations),
+                        "letterboxed"
+                    )
+                }
+            }
+            OrientationWindowCheck.Result.Unknown -> {
+                log(
+                    "manual orientation check for ${state.pkg} on display ${state.displayId} " +
+                        "(try ${state.attempt + 1}/$MANUAL_CHECK_ATTEMPTS): no readable app window"
+                )
+                continueManualOrientationCheck(state.copy(attempt = state.attempt + 1), "no readable app window")
+            }
+        }
+    }
+
+    private fun continueManualOrientationCheck(next: ManualOrientationCheckState, why: String) {
+        if (next.attempt >= MANUAL_CHECK_ATTEMPTS) {
+            log(
+                "manual orientation check for ${next.pkg} ended without a verdict after " +
+                    "$MANUAL_CHECK_ATTEMPTS checks ($why) - keeping the manual choice"
+            )
+            return
+        }
+        if (!manualCheckCurrent(next)) return
+        postManualOrientationCheck(next, MANUAL_CHECK_RETRY_MS)
+    }
+
+    /** The app window refused the turned shape: drop the preference and restore its shape. */
+    private fun rejectManualOrientation(state: ManualOrientationCheckState, frame: OrientationWindowCheck.WindowFrame) {
+        if (!manualCheckCurrent(state)) return
+        invalidateManualOrientationCheck()
+        val matching = frame.isLandscape
+        val label = state.session.label
+        prefs.setAppLandscape(state.pkg, null)
+        log(
+            "manual orientation of ${state.pkg} rejected: its window stays " +
+                "${if (matching) "landscape" else "portrait"} " +
+                "[${frame.left},${frame.top}][${frame.right},${frame.bottom}] " +
+                "(${frame.width}x${frame.height}) inside display ${state.displayId} " +
+                "${state.wanted.width}x${state.wanted.height} - restoring matching shape and resuming automatic orientation"
+        )
+        val restored = rotate(state.pkg, matching, auto = true)
+        if (!restored) {
+            log("manual orientation of ${state.pkg}: could not restore ${if (matching) "landscape" else "portrait"}")
+        }
+        afterAppMenuChange(state.pkg)
+        toastShort(
+            ctx.getString(
+                R.string.bubble_orientation_kept,
+                label,
+                ctx.getString(if (matching) R.string.app_menu_landscape else R.string.app_menu_portrait)
+            )
+        )
+        if (state.pkg == shownKey) startOrientationWatch(state.pkg)
+        // Beta9: a confirmed refusal is live evidence for this exact screen and
+        // direction for 10 s (monotonic). It is never persisted and games never lock.
+        val activity = state.activity
+        if (activity == null) {
+            log("manual orientation of ${state.pkg}: no top activity was known - not inferring an orientation lock")
+        } else if (orientationPolicy.recordRejectedManual(
+                pkg = state.pkg,
+                sessionId = state.sessionId,
+                displayId = state.displayId,
+                activity = activity,
+                landscape = matching,
+                nowMs = SystemClock.uptimeMillis()
+            )
+        ) {
+            log(
+                "orientation lock evidence: ${state.pkg} refused ${if (state.landscape) "landscape" else "portrait"} " +
+                    "on display ${state.displayId}; locking ${if (matching) "landscape" else "portrait"} for " +
+                    "${AutoOrientationPolicy.REJECTED_LOCK_TTL_MS} ms on this screen"
+            )
+            refreshOpenAppMenu(state.pkg)
+        }
+    }
+
     private fun afterAppMenuChange(pkg: String) {
         refreshOwnChoices()
-        appMenuState(pkg, withSize = expanded.appMenuHasSize)?.let { expanded.updateAppMenu(it) }
+        refreshOpenAppMenu(pkg)
+    }
+
+    /** Beta9: keeps an open menu's live lock state in sync (including expiry). */
+    private fun refreshOpenAppMenu(pkg: String) {
+        if (!expanded.isAppMenuOpen || expanded.appMenuPkg != pkg) return
+        val now = SystemClock.uptimeMillis()
+        appMenuState(pkg, withSize = expanded.appMenuHasSize, nowMs = now)?.let { expanded.updateAppMenu(it) }
+        scheduleAppMenuLockExpiry(pkg, now)
+    }
+
+    private fun cancelAppMenuLockExpiry() {
+        appMenuLockExpiry?.let { main.removeCallbacks(it) }
+        appMenuLockExpiry = null
+    }
+
+    /**
+     * One-shot, event-driven refresh when time-scoped rejected-manual evidence
+     * expires while the menu is open. Live runtime locks have no expiry and no timer.
+     */
+    private fun scheduleAppMenuLockExpiry(pkg: String, nowMs: Long) {
+        cancelAppMenuLockExpiry()
+        if (!expanded.isAppMenuOpen || expanded.appMenuPkg != pkg) return
+        val expiresAt = orientationPolicy.lock(pkg, nowMs)?.expiresAtMs ?: return
+        val delay = (expiresAt - nowMs).coerceAtLeast(1L)
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            appMenuLockExpiry = null
+            if (isShutDown) return@Runnable
+            if (expanded.isAppMenuOpen && expanded.appMenuPkg == pkg) refreshOpenAppMenu(pkg)
+        }
+        appMenuLockExpiry = runnable
+        main.postDelayed(runnable, delay)
     }
 
     override fun onPickerSizeSelected(size: PanelSize) {
@@ -2556,6 +3252,46 @@ class BubbleController(
     /** Returns true when [pkg] is a regular non-game app and the user opted to hide its system taskbar. */
     private fun shouldHideSystemDecors(pkg: String): Boolean =
         prefs.hideNonGameSystemBar && isGameApp(pkg) == false
+
+    /**
+     * Beta5: whether [pkg]'s bubble display must not inherit the phone's camera
+     * cutout. Android's own app category names video/streaming apps
+     * ([ApplicationInfo.CATEGORY_VIDEO]); a non-game whose manifest leaves the
+     * category undefined is treated as video when it can open video playback.
+     * Games and every other app keep the cutout as before. No package list.
+     */
+    private fun shouldDropCutout(pkg: String): Boolean = try {
+        val pm = ctx.packageManager
+        val info = pm.getApplicationInfo(pkg, 0)
+        @Suppress("DEPRECATION")
+        val game = info.category == ApplicationInfo.CATEGORY_GAME ||
+            (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        val category = when (info.category) {
+            ApplicationInfo.CATEGORY_VIDEO -> CutoutPolicy.Category.VIDEO
+            ApplicationInfo.CATEGORY_UNDEFINED -> CutoutPolicy.Category.UNDEFINED
+            else -> CutoutPolicy.Category.OTHER
+        }
+        CutoutPolicy.dropPhoneCutout(
+            CutoutPolicy.AppTraits(
+                game = game,
+                category = category,
+                handlesVideo = category == CutoutPolicy.Category.UNDEFINED && handlesVideo(pm, pkg),
+                autoVideoEligible = !game
+            )
+        )
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Whether [pkg] has an activity that opens video playback (ACTION_VIEW with a video MIME type). */
+    private fun handlesVideo(pm: PackageManager, pkg: String): Boolean = try {
+        pm.queryIntentActivities(
+            Intent(Intent.ACTION_VIEW).addCategory(Intent.CATEGORY_DEFAULT).setType("video/*").setPackage(pkg),
+            0
+        ).isNotEmpty()
+    } catch (_: Exception) {
+        false
+    }
 
     /** Whether [pkg]'s manifest calls it a game; null when Android does not know the package. */
     private fun isGameApp(pkg: String): Boolean? = try {
@@ -2740,6 +3476,10 @@ class BubbleController(
         main.post { Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_LONG).show() }
     }
 
+    private fun toastShort(msg: String) {
+        main.post { Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_SHORT).show() }
+    }
+
     private fun fail(msg: String) {
         logging.e(msg, TAG)
         toast(msg)
@@ -2773,6 +3513,11 @@ class BubbleController(
 
         /** 1.7.0: how long after a turn the display's new size is looked at ([TurnCheck]). */
         const val TURN_CHECK_MS = 500L
+        /** Option A: manual-only window-shape checks are bounded and asynchronous. */
+        const val MANUAL_CHECK_FIRST_DELAY_MS = 300L
+        const val MANUAL_CHECK_RETRY_MS = 250L
+        const val MANUAL_CHECK_ATTEMPTS = 3
+        const val MANUAL_CHECK_CONFIRMATIONS = 2
         /** 1.6.7: the heat limit on the shown app goes only after this long without heat (no flapping). */
         const val HOT_RELEASE_MS = 30_000L
         /** 1.6.3: the Taskbar check runs this long after a game's panel opens (the bar settles). */

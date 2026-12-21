@@ -32,6 +32,8 @@ internal class AwakeManager(
     private val isShutDown: () -> Boolean,
     private val shownKey: () -> String?,
     private val hideSystemDecors: (String) -> Boolean,
+    /** Beta5: a video app's display must not copy the phone's camera cutout (survives anti-sleep rehome). */
+    private val dropCutout: (String) -> Boolean,
     private val homePackages: () -> Set<String>,
     private val endGesture: (String) -> Unit,
     private val coverContent: () -> Unit,
@@ -85,7 +87,7 @@ internal class AwakeManager(
 
     /** Clears dead wake-lock/rehome state and ongoing notifications when the root process dies. */
     fun onEngineLost() {
-        awakeHeld.clear()
+        // Shell locks can survive the engine. Keep their ids for reconnect/teardown.
         lastRecoveryAt.clear()
         rehoming = null
         rehomeGen++
@@ -151,15 +153,13 @@ internal class AwakeManager(
         val ids = core()?.virtualDisplayIds ?: return
         val wanted = registry.ordered().filter { prefs.isAwake(it.pkg) }
             .mapNotNull { s -> ids[s.pkg]?.let { it to s.pkg } }.toMap()
-        if (wanted.isEmpty() && awakeHeld.isEmpty()) {
-            awakeNotifier.cancelAll()
-            return
-        }
+        // Always queue the reconciliation: a previous acquire may still be in flight.
+        if (wanted.isEmpty()) awakeNotifier.cancelAll()
         try {
             wakeIo.execute {
                 val (take, drop) = AwakeLocks.plan(wanted.keys, awakeHeld.toSet())
                 val lines = ArrayList<String>()
-                val failedPkgs = ArrayList<String>()
+                val unsafeDisplays = mutableMapOf<String, Int>()
                 drop.forEach { id ->
                     val out = shellOrNull(AwakeLocks.release(id))
                     // 1.7.0: only an answer that shows the lock counts; an "Error: ..." kept
@@ -194,10 +194,11 @@ internal class AwakeManager(
                             }
                             if (!AwakeLocks.safeGroup(group)) {
                                 if (AwakeLocks.sharesPhoneGroup(group)) main.post { if (noteDisplayGroup(group)) explainNoAwake() }
-                                if (pkg != null) failedPkgs += pkg
+                                if (pkg != null) unsafeDisplays[pkg] = id
                                 lines += "NOT taken on display $id ($pkg): group ${group ?: "unknown"} - it could keep the phone screen on"
                                 return@forEach
                             }
+                            if (pkg == null || ids[pkg] != id || isShutDown()) return@forEach
                             val out = shellOrNull(AwakeLocks.acquire(id))
                             if (out == null) {
                                 lines += "acquire skipped (no Shizuku) on display $id ($pkg, group $group)"
@@ -205,7 +206,7 @@ internal class AwakeManager(
                             }
                             val ok = AwakeLocks.answered(out)
                             if (ok) awakeHeld.add(id)
-                            else if (pkg != null) failedPkgs += pkg
+                            else lines += "acquire not confirmed for $pkg; keeping the choice for the next sync"
                             lines += "${if (ok) "held" else "FAILED"} on display $id ($pkg, group $group): ${AwakeLocks.oneLine(out)}"
                             if (ok && isShutDown() && AwakeLocks.answered(shellOrNull(AwakeLocks.release(id)))) {
                                 // Shut down while the acquire ran: let go at once.
@@ -219,14 +220,18 @@ internal class AwakeManager(
                 main.post {
                     lines.forEach { log("anti-sleep wake lock $it ($why)") }
                     if (isShutDown()) return@post
-                    if (failedPkgs.isNotEmpty()) {
-                        failedPkgs.forEach { pkg ->
+                    if (unsafeDisplays.isNotEmpty()) {
+                        unsafeDisplays.forEach { (pkg, id) ->
+                            if (core()?.virtualDisplayIds?.get(pkg) != id) return@forEach
                             prefs.setAwake(pkg, false)
                             if (shownKey() == pkg) setAwakeSwitch(false, true)
                         }
                         refreshRings()
                     }
-                    val sessions = registry.ordered().filter { it.pkg in keptAwake }
+                    val sessions = registry.ordered().filter { s ->
+                        s.pkg in keptAwake && prefs.isAwake(s.pkg) &&
+                            core()?.virtualDisplayIds?.get(s.pkg)?.let { wanted[it] } == s.pkg
+                    }
                     if (sessions.isNotEmpty() && !awakeNotifier.allowed) {
                         log("anti-sleep: notifications are off for this app - nothing shows in the status bar or the island")
                     }
@@ -245,8 +250,11 @@ internal class AwakeManager(
                 val out = shellOrNull(AwakeLocks.LIST) ?: return@execute
                 val known = core()?.virtualDisplayIds?.values?.toSet().orEmpty()
                 val left = AwakeLocks.held(out).filter { it !in known && it !in awakeHeld }
-                left.forEach { id -> shellOrNull(AwakeLocks.release(id)) }
-                if (left.isNotEmpty()) main.post { log("anti-sleep: released wake locks left behind on displays $left") }
+                val failed = AwakeLocks.releaseLeftovers(left, known, shellOrNull)
+                awakeHeld.addAll(failed)
+                val released = left - failed.toSet()
+                if (released.isNotEmpty()) main.post { log("anti-sleep: released wake locks left behind on displays $released") }
+                if (failed.isNotEmpty()) main.post { log("anti-sleep: release unconfirmed for displays $failed; retrying on sync") }
             }
         } catch (_: Exception) {
         }
@@ -313,7 +321,7 @@ internal class AwakeManager(
         endGesture("the app moves to a new display")
         if (shownKey() == key) coverContent()
         parkForRehome(key)
-        val name = AwakeDisplayName.of(key, awake, hideSystemDecors(key))
+        val name = AwakeDisplayName.of(key, awake, hideSystemDecors(key), dropCutout(key))
         val queued = runIo {
             val svc = ExtendService.svc
             var newId = -1
@@ -347,7 +355,10 @@ internal class AwakeManager(
                 main.post { if (rehoming == key) rehoming = null }
                 return@runIo
             }
-            val ok = newId != -1 && top == key
+            val taskDisplay = if (newId > 0 && top != key && oldTop != key) {
+                try { svc?.rehomeTaskDisplay(key, oldId, newId) ?: -1 } catch (_: Exception) { -1 }
+            } else -1
+            val ok = acceptMove(key, top, oldTop, newId, taskDisplay)
             val release = if (ok) releaseLeftDisplay(svc, oldId) else {
                 try {
                     if (newId != -1) svc?.destroyVirtualDisplay(newId)
@@ -358,7 +369,7 @@ internal class AwakeManager(
             main.post {
                 finishRehome(
                     gen, s, awake, isRecovery, oldId, newId, ok, r2,
-                    "move: ${moved ?: "-"}; top there: ${top ?: "-"}; old display top: ${oldTop ?: "-"}" +
+                    "move: ${moved ?: "-"}; top there: ${top ?: "-"}; old display top: ${oldTop ?: "-"}; task display: $taskDisplay" +
                         (release?.let { "; old display: $it" } ?: ""),
                     t0
                 )
@@ -404,7 +415,7 @@ internal class AwakeManager(
         }
         if (!ok) {
             r2.stop()
-            log("$label for $key FAILED - it stays on display $oldId ($ms ms; new display $newId; $detail)")
+            log("$label for $key not confirmed - reverting to display $oldId ($ms ms; new display $newId; $detail)")
             if (isRecovery) reshowIfVisible(s) else revertAwakeChoice(s, awake, reshow = true)
             return
         }
@@ -476,6 +487,9 @@ internal class AwakeManager(
         const val REHOME_WAIT_MS = 1200L
         const val RECOVERY_COOLDOWN_MS = 15_000L
         val REHOME_CHECKS_MS = longArrayOf(600L, 2000L)
+
+        internal fun acceptMove(pkg: String, top: String?, oldTop: String?, newId: Int, taskDisplay: Int): Boolean =
+            newId > 0 && (top == pkg || (oldTop != pkg && taskDisplay == newId))
 
         internal fun shouldAttemptRecovery(
             lastAtMs: Long?,

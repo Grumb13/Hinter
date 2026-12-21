@@ -58,6 +58,110 @@ import dev.grumb13.hinter.R
 import dev.grumb13.hinter.model.AppItem
 import kotlin.math.hypot
 
+/** Lifecycle of one newly created display's launch, as reported by BubbleController. */
+internal enum class AppLaunchPhase { QUEUED, STARTED, PLACED, FINISHED }
+
+/** Identity-scoped launch state: an old session/display can never advance a re-opened app. */
+internal class AppLaunchGate(
+    val key: String,
+    val sessionId: Long,
+    val displayId: Int
+) {
+    var phase: AppLaunchPhase = AppLaunchPhase.QUEUED
+        private set
+
+    val pending: Boolean
+        get() = phase == AppLaunchPhase.QUEUED || phase == AppLaunchPhase.STARTED
+
+    fun matches(key: String, sessionId: Long, displayId: Int): Boolean =
+        this.key == key && this.sessionId == sessionId && this.displayId == displayId
+
+    fun started(): Boolean {
+        if (phase != AppLaunchPhase.QUEUED) return false
+        phase = AppLaunchPhase.STARTED
+        return true
+    }
+
+    fun placed(): Boolean {
+        if (!pending) return false
+        phase = AppLaunchPhase.PLACED
+        return true
+    }
+
+    fun finish(): Boolean {
+        if (!pending) return false
+        phase = AppLaunchPhase.FINISHED
+        return true
+    }
+}
+
+/** The current launch gates, keyed by package; a newer launch for the same package replaces the old one. */
+internal class AppPlacementTracker {
+    private val launches = HashMap<String, AppLaunchGate>()
+
+    fun queued(key: String, sessionId: Long, displayId: Int): AppLaunchGate =
+        AppLaunchGate(key, sessionId, displayId).also { launches[key] = it }
+
+    fun started(key: String, sessionId: Long, displayId: Int): Boolean {
+        val gate = launches[key] ?: return false
+        if (!gate.matches(key, sessionId, displayId)) return false
+        return gate.started()
+    }
+
+    fun placed(key: String, sessionId: Long, displayId: Int): Boolean {
+        val gate = launches[key] ?: return false
+        if (!gate.matches(key, sessionId, displayId)) return false
+        return gate.placed()
+    }
+
+    fun finished(key: String, sessionId: Long, displayId: Int): Boolean {
+        val gate = launches[key] ?: return false
+        if (!gate.matches(key, sessionId, displayId)) return false
+        return gate.finish()
+    }
+
+    fun isPending(key: String, sessionId: Long): Boolean =
+        pendingDisplayId(key, sessionId) != null
+
+    fun pendingDisplayId(key: String, sessionId: Long): Int? {
+        val gate = launches[key] ?: return null
+        return if (gate.sessionId == sessionId && gate.pending) gate.displayId else null
+    }
+
+    fun phase(key: String, sessionId: Long): AppLaunchPhase? {
+        val gate = launches[key] ?: return null
+        return if (gate.sessionId == sessionId) gate.phase else null
+    }
+
+    fun clear() = launches.clear()
+}
+
+internal enum class AppWaitDeadlineAction { SHOW_NOW, DEFER, SHOW_AT_HARD_LIMIT }
+
+/**
+ * Keeps the add cover/panel reveal waiting while the app's launch is still
+ * queued or running (for example behind an anti-sleep rehome wait on the shared
+ * io executor), but never indefinitely: after [EXTRA_LAUNCH_WAIT_MS] beyond the
+ * normal timeout the fallback shows anyway.
+ */
+internal object AppWaitDeadline {
+    const val EXTRA_LAUNCH_WAIT_MS = 3000L
+
+    fun hardDeadline(startMs: Long, softMaxMs: Long): Long = startMs + softMaxMs + EXTRA_LAUNCH_WAIT_MS
+
+    fun decide(
+        nowMs: Long,
+        startMs: Long,
+        softMaxMs: Long,
+        placed: Boolean,
+        launchPending: Boolean
+    ): AppWaitDeadlineAction {
+        if (placed || !launchPending) return AppWaitDeadlineAction.SHOW_NOW
+        return if (nowMs < hardDeadline(startMs, softMaxMs)) AppWaitDeadlineAction.DEFER
+        else AppWaitDeadlineAction.SHOW_AT_HARD_LIMIT
+    }
+}
+
 /**
  * The expanded bubble. Lab 8 (sidebar, notes §37): the apps stand in a black
  * bar in the screen edge ("+" first), each in a ring that shows how it runs,
@@ -187,6 +291,9 @@ class ExpandedWindow(
     // its own launcher and wallpaper (the user's home screen background).
     private var placedKey: String? = null
     private var appWait: AppWait? = null
+    /** Identity of the session currently selected; stale launch callbacks fail closed. */
+    private var selectedSessionId: Long? = null
+    private val appLaunches = AppPlacementTracker()
 
     /** Lab 3: diagnosis lines for the log (set by the controller). */
     var trace: ((String) -> Unit)? = null
@@ -197,6 +304,7 @@ class ExpandedWindow(
      * controller then reads why (display state, sleep tokens, power group).
      */
     var drewNothing: ((String) -> Unit)? = null
+    var drewOnlyBlack: ((String) -> Unit)? = null
 
     // N1: the speech-bubble pointer slides to the selected app instead of jumping.
     private var tipAnim: ObjectAnimator? = null
@@ -1087,7 +1195,18 @@ class ExpandedWindow(
     /** The rings and labels of the apps in the bar. */
     fun setRings(rings: Map<String, RingState>) {
         lastRings = rings
-        rowItems.forEach { (key, v) -> (v as? SidebarAppView)?.setRing(rings[key]) }
+        var changed = false
+        rowItems.forEach { (key, v) ->
+            if (v is SidebarAppView) {
+                v.setRing(rings[key])
+                val height = v.heightPx()
+                if (v.layoutParams.height != height) {
+                    v.layoutParams = v.layoutParams.apply { this.height = height }
+                    changed = true
+                }
+            }
+        }
+        if (changed) row.post { placeCaret() }
     }
 
     /** The anti-sleep switch of the shown app; [animate] = the knob slides (a tap or its undo). */
@@ -1134,6 +1253,7 @@ class ExpandedWindow(
         setOwnTextInput(false)
         inBar = true
         selected = null
+        selectedSessionId = null
         if (appMenuAnchor == null) hideAppMenu()
         placedKey = null
         tipAnim?.cancel()
@@ -1543,6 +1663,8 @@ class ExpandedWindow(
         settleGate = null
         stopTransitions()
         cancelCoverTimers()
+        appLaunches.clear()
+        selectedSessionId = null
         picker.dismissMenu()
         picker.hideKeyboard()
         picker.setImeBottomInset(0)
@@ -1953,29 +2075,50 @@ class ExpandedWindow(
     // ---- content ------------------------------------------------------------
 
     /**
-     * Rebuilds the row. Lab 2: with [animate] the items that stay slide from
-     * where they were to their new places (an app was closed).
+     * Rebuilds the row. Lab 2: the items that stay slide from where they were
+     * to their new places (an app was closed or added); the selected caret
+     * follows them, and "+" animates back in when there is room again.
      */
     fun setRow(sessions: List<BubbleSession>, animate: Boolean = false) {
         cancelDragSprings()
         clearDragMirror()
-        val before = if (animate && isShowing) {
+        val showing = isShowing
+        val hadPlus = rowItems.containsKey(PLUS)
+        val before = if (showing) {
             rowItems.filterValues { it.height > 0 }.mapValues { (_, v) -> itemTopInRoot(v) }
         } else emptyMap()
+        val order = BubbleRow.order(sessions.map { it.pkg })
+        val animateRow = showing && !animationsDisabled() && (animate || before.isNotEmpty())
+        val plusReenters = animateRow && BubbleRow.plusReenters(hadPlus, PLUS in order)
+        val followCaret = animateRow && selected?.let { it in order && it in before } == true
+        if (animateRow && PLUS !in order) rowItems[PLUS]?.let { old ->
+            old.animate().cancel()
+            rowList.overlay.add(old)
+            old.animate().alpha(0f).scaleX(0.55f).scaleY(0.55f)
+                .setDuration(look.anim.durationMillis(140L))
+                .withEndAction { rowList.overlay.remove(old) }.start()
+        }
         rowList.removeAllViews()
         rowScroll.scrollTo(0, 0)
         rowItems.clear()
         cancelRowSlideWait()
-        // Lab 8: "+" on top, then the apps (the bar's order in the mockup).
-        addRowItem(PLUS, plusBubble())
-        sessions.forEach { s -> addRowItem(s.pkg, appBubble(s)) }
+        // Lab 8: "+" on top while there is room, then the apps (the bar's order in the mockup).
+        val byPkg = sessions.associateBy { it.pkg }
+        order.forEach { key ->
+            if (key == PLUS) addRowItem(PLUS, plusBubble())
+            else byPkg[key]?.let { s -> addRowItem(s.pkg, appBubble(s)) }
+        }
+        if (followCaret) animateCaretNext = true
         setRings(lastRings)
         setOwnChoices(ownChoiceKeys)
         // 1.6.7: the app whose menu is open left the bubble.
         if (appMenuState?.pkg?.let { k -> sessions.none { it.pkg == k } } == true) hideAppMenu()
         if (isShowing) layoutAll()
         row.post { placeCaret() }
-        if (before.isNotEmpty()) slideRowFrom(before)
+        if (animateRow) {
+            if (plusReenters) animatePlusReentry(rowItems[PLUS])
+            if (before.isNotEmpty()) slideRowFrom(before)
+        }
     }
 
     private var rowSlideWait: ViewTreeObserver.OnPreDrawListener? = null
@@ -1998,9 +2141,10 @@ class ExpandedWindow(
                 rowItems.forEach { (key, v) ->
                     val old = before[key] ?: return@forEach
                     if (v.height <= 0) return@forEach
-                    val dy = (old - itemTopInRoot(v)).toFloat()
-                    if (dy == 0f) return@forEach
-                    v.translationY = dy
+                    val dy = BubbleRow.regroupDelta(old, itemTopInRoot(v))
+                    if (dy == 0) return@forEach
+                    v.animate().cancel()
+                    v.translationY = dy.toFloat()
                     v.animate().translationY(0f)
                         .setDuration(look.anim.durationMillis(ROW_SLIDE_MS))
                         .setStartDelay(look.anim.delayMillis(0L))
@@ -2011,6 +2155,20 @@ class ExpandedWindow(
         }
         rowSlideWait = l
         row.viewTreeObserver.addOnPreDrawListener(l)
+    }
+
+    /** "+" comes back after the bubble dropped below its limit: it pops in from the edge. */
+    private fun animatePlusReentry(v: View?) {
+        if (v == null) return
+        v.animate().cancel()
+        v.alpha = 0f
+        v.scaleX = 0.55f
+        v.scaleY = 0.55f
+        v.translationX = (if (alignRight) 1f else -1f) * ctx.dpF(10f)
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
+            .setStartDelay(look.anim.delayMillis(0L))
+            .setDuration(look.anim.durationMillis(ROW_SLIDE_MS))
+            .setInterpolator(OvershootInterpolator(1.4f)).start()
     }
 
     /**
@@ -2048,7 +2206,9 @@ class ExpandedWindow(
         fadeBar(1f, 150)
     }
 
-    fun showApp(s: BubbleSession, panelSize: PanelSize = activePanelSize) {
+    private var rotateVideo = false
+
+    fun showApp(s: BubbleSession, panelSize: PanelSize = activePanelSize, rotateVideo: Boolean = false) {
         recoverFromInterruptedZoom()
         val wasBar = leaveBar()
         val wasMorphing = morphSpring != null || morphCalm != null
@@ -2068,8 +2228,10 @@ class ExpandedWindow(
         cancelLayoutWait()
         placedKey = null
         selected = s.pkg
+        selectedSessionId = s.sessionId
         hideAppMenu()
         appBadge.visibility = if (s.pkg in ownChoiceKeys) View.VISIBLE else View.GONE
+        this.rotateVideo = rotateVideo
         contentSpec = s.spec
         picker.dismissMenu()
         picker.hideKeyboard()
@@ -2130,6 +2292,7 @@ class ExpandedWindow(
         cancelLayoutWait()
         placedKey = null
         selected = PLUS
+        selectedSessionId = null
         hideAppMenu()
         contentSpec = null
         panel.clear()
@@ -2172,21 +2335,65 @@ class ExpandedWindow(
      * Lab 3: [key] has been placed on its display (the controller's launch or
      * move returned) - from its next frame on the panel shows the app itself.
      */
-    fun onAppPlaced(key: String) {
-        if (key != selected) return
+    /** Reattaching the surface is not proof that a queued launch has completed. */
+    fun onAppReattached(key: String, sessionId: Long, displayId: Int) {
+        if (appLaunches.pendingDisplayId(key, sessionId) == displayId) return
+        onAppPlaced(key, sessionId, displayId)
+    }
+
+    fun onAppPlaced(key: String, sessionId: Long, displayId: Int) {
+        appLaunches.placed(key, sessionId, displayId)
+        if (key != selected || sessionId != selectedSessionId) return
         placedKey = key
-        appWait?.let { if (it.key == key) armAppWait(it) }
+        appWait?.let { w ->
+            if (w.key == key && w.sessionId == sessionId) {
+                w.launchDisplayId = displayId
+                armAppWait(w)
+            }
+        }
+    }
+
+    /** BubbleController: the launch for [key]'s new display was queued on io. */
+    fun onAppLaunchQueued(key: String, sessionId: Long, displayId: Int) {
+        if (key != selected || sessionId != selectedSessionId) return
+        appLaunches.queued(key, sessionId, displayId)
+        appWait?.let { w ->
+            if (w.key == key && w.sessionId == sessionId) w.launchDisplayId = displayId
+        }
+    }
+
+    /** BubbleController: the queued launch started on io (after any earlier io work). */
+    fun onAppLaunchStarted(key: String, sessionId: Long, displayId: Int) {
+        appLaunches.started(key, sessionId, displayId)
+    }
+
+    /**
+     * BubbleController: the launch ended without placing the app (stale guard,
+     * failed queue). End a matching wait now instead of holding the cover to its
+     * hard deadline. Older sessions/displays are ignored.
+     */
+    fun onAppLaunchFinished(key: String, sessionId: Long, displayId: Int) {
+        val wasPending = appLaunches.finished(key, sessionId, displayId)
+        if (!wasPending) return
+        val w = appWait ?: return
+        if (w.key != key || w.sessionId != sessionId) return
+        if (w.launchDisplayId != null && w.launchDisplayId != displayId) return
+        if (placedKey == key) return
+        finishAppWait(w)
     }
 
     /**
      * Runs [action] once [key] is placed on its display and has drawn:
      * [APP_SETTLE_MS] after its next frame with a picture, or after [maxMs] at
-     * the latest. Lab6b: plain black frames do not count - a game woken from
-     * the background draws them first, and the card opened solid black.
+     * the latest. While its launch is still queued/started the timeout defers
+     * up to [AppWaitDeadline.hardDeadline], then falls back and shows anyway.
+     * Lab6b: plain black frames do not count - a game woken from the
+     * background draws them first, and the card opened solid black.
      */
     private fun whenAppShows(key: String, maxMs: Long, action: () -> Unit) {
         cancelAppWait()
-        val w = AppWait(key, action)
+        val launchDisplay = selectedSessionId?.let { appLaunches.pendingDisplayId(key, it) }
+        val w = AppWait(key, selectedSessionId, launchDisplay, maxMs, action)
         appWait = w
         root.postDelayed(w, maxMs)
         if (placedKey == key) armAppWait(w)
@@ -2195,7 +2402,15 @@ class ExpandedWindow(
     private fun armAppWait(w: AppWait) {
         if (w.armed) return
         w.armed = true
-        w.placedAt = SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
+        w.placedAt = now
+        if (w.deferred) {
+            // Placed after the normal timeout was deferred: give the first frame
+            // the normal settle window, still bounded by the hard deadline.
+            root.removeCallbacks(w)
+            val deadline = minOf(w.hardDeadline, now + w.maxMs)
+            root.postDelayed(w, (deadline - now).coerceAtLeast(1L))
+        }
         panel.onNextFrame = { awaitPicture(w) }
     }
 
@@ -2224,9 +2439,17 @@ class ExpandedWindow(
     }
 
     /** One wait for an app to show; runs its action once, from the frame path or the timeout. */
-    private inner class AppWait(val key: String, private val action: () -> Unit) : Runnable {
+    private inner class AppWait(
+        val key: String,
+        val sessionId: Long?,
+        var launchDisplayId: Int?,
+        val maxMs: Long,
+        private val action: () -> Unit
+    ) : Runnable {
         val start = SystemClock.uptimeMillis()
+        val hardDeadline = AppWaitDeadline.hardDeadline(start, maxMs)
         var armed = false
+        var deferred = false
         var placedAt = 0L
         var framedAt = 0L
         var lastPictureCheckAt = 0L
@@ -2234,21 +2457,53 @@ class ExpandedWindow(
 
         override fun run() {
             if (appWait !== this) return
-            appWait = null
-            root.removeCallbacks(this)
-            val ms = SystemClock.uptimeMillis() - start
-            val black = if (blackFrames > 0) ", $blackFrames black frame(s) skipped" else ""
-            trace?.invoke(
-                when {
-                    framedAt > 0 -> "panel: $key shows after $ms ms (placed after ${placedAt - start} ms, drew ${framedAt - placedAt} ms later$black)"
-                    blackFrames > 0 -> "panel: $key placed after ${placedAt - start} ms but drew only black ($blackFrames frames) - shown after $ms ms anyway"
-                    placedAt > 0 -> "panel: $key placed after ${placedAt - start} ms but drew nothing - shown after $ms ms anyway"
-                    else -> "panel: $key not placed within $ms ms - shown anyway"
+            val now = SystemClock.uptimeMillis()
+            if (placedAt == 0L && placedKey != key) {
+                val pendingDisplay = sessionId?.let { appLaunches.pendingDisplayId(key, it) }
+                val launchPending = pendingDisplay != null &&
+                    (launchDisplayId == null || launchDisplayId == pendingDisplay)
+                when (AppWaitDeadline.decide(now, start, maxMs, placed = false, launchPending = launchPending)) {
+                    AppWaitDeadlineAction.DEFER -> {
+                        if (!deferred) {
+                            deferred = true
+                            val phase = sessionId?.let { appLaunches.phase(key, it) }?.name?.lowercase() ?: "pending"
+                            trace?.invoke("panel: $key launch still $phase after ${now - start} ms - holding the cover up to ${hardDeadline - start} ms")
+                        }
+                        root.removeCallbacks(this)
+                        root.postDelayed(this, (hardDeadline - now).coerceAtLeast(1L))
+                        return
+                    }
+                    AppWaitDeadlineAction.SHOW_NOW, AppWaitDeadlineAction.SHOW_AT_HARD_LIMIT -> {}
                 }
-            )
-            if (placedAt > 0 && framedAt == 0L && blackFrames == 0) drewNothing?.invoke(key)
-            action()
+            }
+            finishAppWait(this)
         }
+
+        fun runAction() = action()
+    }
+
+    private fun finishAppWait(w: AppWait) {
+        if (appWait !== w) return
+        appWait = null
+        root.removeCallbacks(w)
+        val key = w.key
+        val start = w.start
+        val placedAt = w.placedAt
+        val framedAt = w.framedAt
+        val blackFrames = w.blackFrames
+        val ms = SystemClock.uptimeMillis() - start
+        val black = if (blackFrames > 0) ", $blackFrames black frame(s) skipped" else ""
+        trace?.invoke(
+            when {
+                framedAt > 0 -> "panel: $key shows after $ms ms (placed after ${placedAt - start} ms, drew ${framedAt - placedAt} ms later$black)"
+                blackFrames > 0 -> "panel: $key placed after ${placedAt - start} ms but drew only black ($blackFrames frames) - shown after $ms ms anyway"
+                placedAt > 0 -> "panel: $key placed after ${placedAt - start} ms but drew nothing - shown after $ms ms anyway"
+                else -> "panel: $key not placed within $ms ms - shown anyway"
+            }
+        )
+        if (placedAt > 0 && framedAt == 0L && blackFrames == 0) drewNothing?.invoke(key)
+        if (placedAt > 0 && framedAt == 0L && blackFrames >= 10 && ms >= 1200) drewOnlyBlack?.invoke(key)
+        w.runAction()
     }
 
     // ---- Lab 2: transitions inside the open panel -------------------------------
@@ -2343,7 +2598,8 @@ class ExpandedWindow(
 
     /** Captures a still of the outgoing panel (live app or picker) for an Iris Reveal transition. */
     private fun captureCurrentContent(wasPicker: Boolean): Bitmap? {
-        if (!wasPicker) return panel.snapshot()
+        // TextureView snapshots omit the parent view's rotation.
+        if (!wasPicker) return if (panel.rotation == 0f) panel.snapshot() else null
         val w = picker.width
         val h = picker.height
         if (w <= 0 || h <= 0) return null
@@ -2806,7 +3062,19 @@ class ExpandedWindow(
             cardH = maxOf(1, (areaH * scale).toInt())
         } else {
             val maxH = maxOf(1, ((areaH - pillSpace) * scale).toInt())
-            val rect = ContentFit.fit(0, 0, maxW, maxH, spec.width, spec.height)
+            val rect = VideoLayout.fit(spec, maxW, maxH, rotateVideo && h > w)
+            // Rotate the child, not just its texture: FrameLayout delivers inverse-mapped
+            // pointers (including multitouch) before AppPanelView scales to display pixels.
+            panel.rotation = if (rect.turned) 90f else 0f
+            if (panel.parent === content) {
+                val lp = panel.layoutParams as FrameLayout.LayoutParams
+                if (lp.width != rect.childWidth || lp.height != rect.childHeight || lp.gravity != Gravity.CENTER) {
+                    lp.width = rect.childWidth
+                    lp.height = rect.childHeight
+                    lp.gravity = Gravity.CENTER
+                    panel.layoutParams = lp
+                }
+            }
             cardW = rect.width
             cardH = rect.height
             (content.layoutParams as LinearLayout.LayoutParams).apply {
@@ -2974,13 +3242,15 @@ class ExpandedWindow(
     // ---- row items ------------------------------------------------------------
 
     private fun addRowItem(key: String, view: View) {
+        val previousKey = rowItems.keys.lastOrNull()
+        val index = rowList.childCount
         rowItems[key] = view
         val lp = if (view is SidebarAppView) {
             LinearLayout.LayoutParams(sideBarW, view.heightPx())
         } else {
             LinearLayout.LayoutParams(plusTouchSize, plusTouchSize)
         }
-        if (rowList.isNotEmpty()) lp.topMargin = rowGap * if (rowList.childCount == 1) 2 else 1
+        lp.topMargin = BubbleRow.topMargin(index, previousKey, rowGap)
         rowList.addView(view, lp)
     }
 
@@ -3234,7 +3504,7 @@ class ExpandedWindow(
     }
 
     companion object {
-        const val PLUS = "\u0000plus"
+        const val PLUS = BubbleRow.PLUS
         private const val TILE_TEXT = 0
         private const val TILE_CLOSE = 1
         private const val TILE_STALLED = 2

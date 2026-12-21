@@ -67,26 +67,7 @@ class ExtendService : Service(), BubbleController.Host {
 
     init {
         MediaCore.mInstance = object : MediaCore() {
-            override fun virtualDisplayReady(packageName: String, displayID: Int) {
-                val r = try {
-                    svc?.launchAppOnDisplay(packageName, displayID)
-                } catch (e: Exception) {
-                    "Error: ${e.javaClass.simpleName}: ${e.message}"
-                }
-                logging.i("launch $packageName on display $displayID: $r", "Session")
-                // launchAppOnDisplay returns "Launched on display N" on success
-                // and a stack trace (not "Error: ...") on failure.
-                if (r == null || !r.startsWith("Launched")) {
-                    val summary = shortError(r)
-                    main.post {
-                        Toast.makeText(
-                            applicationContext,
-                            getString(R.string.service_launch_failed, packageName, summary),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
+            // BubbleController queues launch on its serial I/O lane after creation.
 
             override fun appTaskToClear(packageName: String) {
                 val r = try {
@@ -175,15 +156,19 @@ class ExtendService : Service(), BubbleController.Host {
                 return
             }
             logging.i("Connected to RootService.", "ExtendService")
-            svc = IRootService.Stub.asInterface(binder)
+            initialSyncDone = false
+            val connected = IRootService.Stub.asInterface(binder) ?: return
+            svc = connected
             try {
                 serviceIo.execute {
-                    if (destroyed) return@execute
-                    registerWithWatchdog()
-                    releaseOrphanedDisplays()
-                    grantOwnPerms()
+                    if (destroyed || svc !== connected) return@execute
+                    registerWithWatchdog(connected)
+                    if (destroyed || svc !== connected) return@execute
+                    releaseOrphanedDisplays(connected)
+                    if (destroyed || svc !== connected) return@execute
+                    grantOwnPerms(connected)
                     main.post {
-                        if (destroyed) return@post
+                        if (destroyed || svc !== connected) return@post
                         initialSyncDone = true
                         controller.start()
                         updateNotification(controller.sessionCount)
@@ -191,12 +176,13 @@ class ExtendService : Service(), BubbleController.Host {
                     // 1.7.0: only a log line, so it no longer holds up the bubble's start.
                     if (!destroyed) logDevice()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Never start the controller ahead of registration and orphan cleanup.
+                logging.e(e, "ExtendService")
                 main.post {
-                    if (destroyed) return@post
-                    initialSyncDone = true
-                    controller.start()
-                    updateNotification(controller.sessionCount)
+                    if (destroyed || svc !== connected) return@post
+                    svc = null
+                    scheduleRebind("could not queue initial sync")
                 }
             }
         }
@@ -263,9 +249,9 @@ class ExtendService : Service(), BubbleController.Host {
      * the bubble, the root process undoes wake locks, fps caps and displays after a
      * grace period (review F2). Logs what such a cleanup did since the last connect.
      */
-    private fun registerWithWatchdog() {
+    private fun registerWithWatchdog(connected: IRootService) {
         val report = try {
-            svc?.registerClient(CLIENT_TOKEN)
+            connected.registerClient(CLIENT_TOKEN)
         } catch (e: Exception) {
             "registering failed: ${e.javaClass.simpleName}: ${e.message}"
         }
@@ -288,11 +274,11 @@ class ExtendService : Service(), BubbleController.Host {
      * holds is an orphan of a previous run (crash/force-stop) - with its app
      * still running invisibly. Release them so they can't pile up.
      */
-    private fun releaseOrphanedDisplays() {
+    private fun releaseOrphanedDisplays(connected: IRootService) {
         val core = MediaCore.mInstance
         if (core != null && core.virtualDisplayIds.isNotEmpty()) return
         try {
-            val staleReport = svc?.cleanupStaleRootProcesses()
+            val staleReport = connected.cleanupStaleRootProcesses()
             if (!staleReport.isNullOrBlank()) {
                 // An old daemon is either from an earlier versionCode or one this version
                 // left behind when the bubble was turned off (Shizuku does not always end it).
@@ -302,7 +288,8 @@ class ExtendService : Service(), BubbleController.Host {
             logging.e(e, "ExtendService")
         }
         try {
-            val released = svc?.destroyAllVirtualDisplays() ?: 0
+            if (destroyed || svc !== connected || core?.virtualDisplayIds?.isNotEmpty() == true) return
+            val released = connected.destroyAllVirtualDisplays()
             if (released > 0) {
                 logging.i("Released $released leftover virtual display(s) from a previous run.", "ExtendService")
                 main.post {
@@ -401,7 +388,7 @@ class ExtendService : Service(), BubbleController.Host {
 
     private fun bindPrivilegedService() {
         if (svc != null) {
-            main.post { if (!destroyed) controller.start() }
+            main.post { if (!destroyed && initialSyncDone && svc != null) controller.start() }
             return
         }
         if (binding || destroyed) return
@@ -448,14 +435,13 @@ class ExtendService : Service(), BubbleController.Host {
         bindPrivilegedService()
     }
 
-    private fun grantOwnPerms() {
+    private fun grantOwnPerms(connected: IRootService) {
         val permissions = listOfNotNull(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null,
             if (!Settings.canDrawOverlays(applicationContext)) Manifest.permission.SYSTEM_ALERT_WINDOW else null
         )
         if (permissions.isEmpty()) return
         val r = try {
-            svc?.grantPermissions(permissions)
+            connected.grantPermissions(permissions)
         } catch (e: Exception) {
             "Error: ${e.message}"
         }

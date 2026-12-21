@@ -16,8 +16,36 @@ import android.view.InputEvent
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.util.Log
+import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+
+
+/** Pure shape of the hidden ITaskStackListener callbacks used by Beta3/Beta4, kept testable off-device. */
+internal object OrientationEventFilter {
+    const val REQUESTED_CALLBACK = "onActivityRequestedOrientationChanged"
+    const val STACK_CHANGED_CALLBACK = "onTaskStackChanged"
+
+    /** (taskId, requestedOrientation) when [methodName]/[args] is the orientation callback. */
+    fun requested(methodName: String, args: Array<Any?>?): Pair<Int, Int>? {
+        if (methodName != REQUESTED_CALLBACK || args == null || args.size != 2) return null
+        val taskId = args[0] as? Int ?: return null
+        val orientation = args[1] as? Int ?: return null
+        return taskId to orientation
+    }
+
+    /** True when [methodName]/[args] is the zero-argument stack-changed callback. */
+    fun stackChanged(methodName: String, args: Array<Any?>?): Boolean =
+        methodName == STACK_CHANGED_CALLBACK && (args == null || args.isEmpty())
+
+    /** Display of [taskId] when that task belongs to a watched display; otherwise null. */
+    fun targetDisplay(taskId: Int, tasks: List<Pair<Int, Int>>, watched: Set<Int>): Int? {
+        val displayId = tasks.firstOrNull { it.first == taskId }?.second ?: return null
+        return if (displayId in watched) displayId else null
+    }
+}
 
 
 /**
@@ -42,6 +70,142 @@ class ActivityHelper {
      * the screen rotation it was taken in (-1 unknown).
      */
     class Snapshot(val buffer: HardwareBuffer?, val log: String, val colorSpaceId: Int = -1, val rotation: Int = -1)
+
+    /**
+     * Wraps the hidden android.app.ITaskStackListener interface through a dynamic
+     * Proxy loaded from the device's own framework class, so binder transaction
+     * codes always match the running Android build. Only the orientation request
+     * callback is forwarded; every other callback is a no-op. Registration is
+     * all-or-nothing: any missing class/method or refused call leaves it stopped.
+     */
+    class TaskOrientationWatcher {
+        private var service: Any? = null
+        private var listener: Any? = null
+        private var unregister: Method? = null
+
+        @Synchronized
+        fun start(onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit = {}): Boolean {
+            if (listener != null) return true
+            return try {
+                val iface = Class.forName("android.app.ITaskStackListener")
+                val atm = activityTaskManager()
+                val register = atm.javaClass.methods.firstOrNull { m ->
+                    m.name == "registerTaskStackListener" && m.parameterTypes.size == 1 &&
+                        m.parameterTypes[0].isAssignableFrom(iface)
+                } ?: return false
+                val unreg = atm.javaClass.methods.firstOrNull { m ->
+                    m.name == "unregisterTaskStackListener" && m.parameterTypes.size == 1 &&
+                        m.parameterTypes[0].isAssignableFrom(iface)
+                } ?: return false
+                // A Java proxy alone returns no Binder to system_server. Resolve the
+                // one-way callbacks from this device's generated AIDL stub.
+                val stub = Class.forName(iface.name + "\$Stub")
+                val orientCodes = listOf(OrientationEventFilter.REQUESTED_CALLBACK, "onTaskRequestedOrientationChanged")
+                    .mapNotNull { name -> runCatching {
+                        iface.getMethod(name, Integer.TYPE, Integer.TYPE)
+                        stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
+                    }.getOrNull() }.toSet()
+                val stackCodes = listOf(OrientationEventFilter.STACK_CHANGED_CALLBACK)
+                    .mapNotNull { name -> runCatching {
+                        iface.getMethod(name)
+                        stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
+                    }.getOrNull() }.toSet()
+                if (orientCodes.isEmpty() && stackCodes.isEmpty()) return false
+                val endpoint = object : android.os.Binder() {
+                    init { attachInterface(null, iface.name) }
+                    override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+                        if (code in stackCodes) {
+                            data.enforceInterface(iface.name)
+                            try {
+                                onStackChanged()
+                            } catch (_: Throwable) {
+                            }
+                            return true
+                        }
+                        if (code !in orientCodes) return super.onTransact(code, data, reply, flags)
+                        data.enforceInterface(iface.name)
+                        if (data.dataAvail() == 8) onChange(data.readInt(), data.readInt())
+                        return true
+                    }
+                }
+                val handler = InvocationHandler { proxy, method, args ->
+                    if (method.name == "asBinder") {
+                        endpoint
+                    } else if (method.name == "toString") {
+                        "HinterTaskOrientationWatcher"
+                    } else if (method.name == "hashCode") {
+                        System.identityHashCode(proxy)
+                    } else if (method.name == "equals") {
+                        proxy === args?.firstOrNull()
+                    } else {
+                        if (OrientationEventFilter.stackChanged(method.name, args)) {
+                            try {
+                                onStackChanged()
+                            } catch (_: Throwable) {
+                            }
+                        } else {
+                            OrientationEventFilter.requested(method.name, args)?.let { (taskId, orientation) ->
+                                try {
+                                    onChange(taskId, orientation)
+                                } catch (_: Throwable) {
+                                    // Never let the app's side break the binder callback.
+                                }
+                            }
+                        }
+                        defaultReturn(method.returnType)
+                    }
+                }
+                val proxy = Proxy.newProxyInstance(
+                    iface.classLoader ?: TaskOrientationWatcher::class.java.classLoader,
+                    arrayOf(iface),
+                    handler
+                )
+                register.invoke(atm, proxy)
+                service = atm
+                listener = proxy
+                unregister = unreg
+                true
+            } catch (t: Throwable) {
+                Log.w("HinterOrientation", "task stack listener unavailable: ${t.javaClass.simpleName}: ${t.message}")
+                service = null
+                listener = null
+                unregister = null
+                false
+            }
+        }
+
+        @Synchronized
+        fun stop() {
+            val l = listener
+            val s = service
+            val u = unregister
+            listener = null
+            service = null
+            unregister = null
+            if (l != null && s != null && u != null) {
+                try {
+                    u.invoke(s, l)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        @Synchronized
+        fun isStarted(): Boolean = listener != null
+
+        private fun defaultReturn(type: Class<*>): Any? = when (type) {
+            java.lang.Void.TYPE -> null
+            java.lang.Boolean.TYPE -> false
+            java.lang.Byte.TYPE -> 0.toByte()
+            java.lang.Short.TYPE -> 0.toShort()
+            java.lang.Integer.TYPE -> 0
+            java.lang.Long.TYPE -> 0L
+            java.lang.Float.TYPE -> 0f
+            java.lang.Double.TYPE -> 0.0
+            java.lang.Character.TYPE -> '\u0000'
+            else -> null
+        }
+    }
 
     companion object {
         var SHELL_PACKAGE: String = "com.android.shell"
@@ -351,6 +515,22 @@ class ActivityHelper {
             }
         }
 
+        /** Unlike topAppOnDisplayResult, include tasks that are not visible yet. */
+        fun rehomeTaskDisplay(context: Context, pkg: String, oldId: Int, newId: Int): Int {
+            if (pkg.isBlank() || oldId <= 0 || newId <= 0 || oldId == newId) return -1
+            val tasks = tasksOfAllOrNull(context) ?: return -1
+            var found = -1
+            for (task in tasks) {
+                if (task.baseActivity?.packageName != pkg && task.baseIntent.component?.packageName != pkg &&
+                    task.topActivity?.packageName != pkg) continue
+                val id = intField(task, "displayId") ?: return -1
+                if (id != oldId && id != newId) continue
+                if (found != -1 && found != id) return -1
+                found = id
+            }
+            return found
+        }
+
         private fun displayOf(task: ActivityManager.RunningTaskInfo): Int =
             intField(task, "displayId") ?: Display.DEFAULT_DISPLAY
 
@@ -392,6 +572,25 @@ class ActivityHelper {
         /** Package name of the top visible task on [displayId] via fast Binder lookup, or null. */
         fun topAppOnDisplay(context: Context, displayId: Int): String? =
             topAppOnDisplayResult(context, displayId).pkg
+
+        /** Result of [topActivityOnDisplayResult]: [readable] = false means Binder lookup failed. */
+        data class TopActivityResult(val readable: Boolean, val packageName: String?, val activityName: String?)
+
+        /**
+         * Top visible activity of [displayId] via the same fast task read as
+         * [topAppOnDisplayResult]. Used by the event-driven orientation return fix:
+         * stack changes are only hints, the real top activity is read here.
+         */
+        fun topActivityOnDisplayResult(context: Context, displayId: Int): TopActivityResult {
+            val all = tasksOfAllOrNull(context) ?: return TopActivityResult(readable = false, packageName = null, activityName = null)
+            val top = all.firstOrNull {
+                intField(it, "displayId") == displayId && boolField(it, "isVisible") != false
+            } ?: return TopActivityResult(readable = true, packageName = null, activityName = null)
+            val component = top.topActivity ?: top.baseActivity ?: top.baseIntent.component
+            val pkg = component?.packageName
+            val activity = component?.className
+            return TopActivityResult(readable = true, packageName = pkg, activityName = activity)
+        }
 
         /**
          * Launch options for an app that already runs (v1.4.7): its task comes
@@ -682,6 +881,13 @@ class ActivityHelper {
                 colorSpaceId,
                 rotation
             )
+        }
+
+        /** Every running task with its display id, or null when tasks cannot be read. */
+        fun taskDisplays(context: Context): List<Pair<Int, Int>>? = try {
+            tasksOfAllOrNull(context)?.map { it.taskId to displayOf(it) }
+        } catch (_: Throwable) {
+            null
         }
 
         private fun tasksOfAll(context: Context): List<ActivityManager.RunningTaskInfo> =

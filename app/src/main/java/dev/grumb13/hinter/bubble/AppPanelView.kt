@@ -92,6 +92,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
             private var surface: Surface? = null
 
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                if (texture !== tv) return
                 st.setDefaultBufferSize(spec.width, spec.height)
                 val s = Surface(st)
                 surface = s
@@ -117,6 +118,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
             // whether the black cover may lift, and on the very first frame it still
             // read false, so an app that only drew once hung in the 1.5 s cover timeout.
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                if (texture !== tv) return
                 // st.timestamp: when the game made this frame (1.6.4, see FrameStats).
                 stats.onFrame(System.nanoTime(), st.timestamp)
                 frameCount++

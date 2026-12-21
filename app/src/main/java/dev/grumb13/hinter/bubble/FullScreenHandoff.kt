@@ -39,7 +39,7 @@ internal class FullScreenHandoff(
     private val updateCount: () -> Unit,
     private val collapse: () -> Unit,
     /** 1.6.6: an app left the open panel for the background: [key], and whether the panel showed it. */
-    private val afterBackgroundMove: (key: String, wasShown: Boolean) -> Unit,
+    private val afterBackgroundMove: (key: String, wasShown: Boolean, rowDrop: Boolean) -> Unit,
     private val runIo: (() -> Unit) -> Boolean,
     private val log: (String) -> Unit,
     private val toast: (String) -> Unit
@@ -58,6 +58,8 @@ internal class FullScreenHandoff(
     // Sessions on their way to full screen: their keep-alive is released when
     // the move has finished, or at shutdown if the move never ran.
     private val moving = HashSet<BubbleSession>()
+    // A move can finish before its stability check. Keep its cancellation token until then.
+    private val rechecking = HashSet<BubbleSession>()
     private val pendingMoves = ArrayList<Runnable>()
     private var curtainGen = 0
     private var curtainTimeout: Runnable? = null
@@ -79,7 +81,9 @@ internal class FullScreenHandoff(
         return true
     }
 
-    fun resetState() {
+    fun resetState(finishPendingMoves: Boolean = false) {
+        rechecking.forEach { it.superseded = true }
+        rechecking.clear()
         zoomingToFull = false
         zoomGen++
         fullHandoff = false
@@ -90,6 +94,8 @@ internal class FullScreenHandoff(
         curtainCloseCap?.let { main.removeCallbacks(it) }
         curtainCloseCap = null
         pendingMoves.forEach { main.removeCallbacks(it) }
+        // Close-all owns only registry sessions. Detached moves already own their displays.
+        if (finishPendingMoves) pendingMoves.toList().forEach { it.run() }
         pendingMoves.clear()
     }
 
@@ -100,7 +106,7 @@ internal class FullScreenHandoff(
 
     /** Marks any in-flight move for [pkg] as superseded because the user re-added it. */
     fun markSuperseded(pkg: String) {
-        moving.filter { it.pkg == pkg }.forEach {
+        (moving + rechecking).filter { it.pkg == pkg }.forEach {
             it.superseded = true
             log("$pkg added again while it was still moving to full screen: that move no longer brings it forward")
         }
@@ -175,7 +181,7 @@ internal class FullScreenHandoff(
 
     // ---- Full-screen move & handoff ----------------------------------------
 
-    fun sendToFullScreen(key: String, foreground: Boolean = false) {
+    fun sendToFullScreen(key: String, foreground: Boolean = false, rowDrop: Boolean = false) {
         if (registry.get(key) == null || core() == null) return
         if (foreground && isExpandedShowing() && !isExpandedHiding() && shownKey() == key && !zoomingToFull && !fullHandoff) {
             val gen = ++zoomGen
@@ -200,10 +206,10 @@ internal class FullScreenHandoff(
             zoomingToFull = false
             log("zoom to full screen not possible (picture not the screen's shape) - the plain way")
         }
-        moveToFullScreen(key, foreground, zoomed = false)
+        moveToFullScreen(key, foreground, zoomed = false, rowDrop = rowDrop)
     }
 
-    private fun moveToFullScreen(key: String, foreground: Boolean, zoomed: Boolean) {
+    private fun moveToFullScreen(key: String, foreground: Boolean, zoomed: Boolean, rowDrop: Boolean = false) {
         val s = registry.get(key) ?: return
         val c = core() ?: return
         log("$key -> full screen${if (foreground) ", in front" else ""}${if (zoomed) " (under the full-size panel)" else ""}")
@@ -217,6 +223,7 @@ internal class FullScreenHandoff(
         registry.remove(key)
         clearShownIfMatches(key)
         val id = c.virtualDisplayIds.remove(key)
+        val owner = ExtendService.svc
         moving += s
         if (isExpandedShowing() && foreground && !zoomed) dropCard()
         val hGen = if (zoomed) startFullHandoff() else -1
@@ -233,19 +240,31 @@ internal class FullScreenHandoff(
             val queued = runIo {
                 val queueMs = SystemClock.uptimeMillis() - posted
                 val r = when {
+                    owner == null || owner !== ExtendService.svc -> "Error: connection changed"
                     s.superseded -> releaseOnly(id)
                     foreground -> moveToFront(key, id, s) { why ->
                         if (zoomed) main.post { endFullHandoff(why, hGen) }
                     }
                     else -> try {
-                        if (id != null) ExtendService.svc?.moveToMainScreenInBackground(key, id)
-                        else ExtendService.svc?.moveTaskToBack(key)
+                        if (id != null) owner.moveToMainScreenInBackground(key, id)
+                        else owner.moveTaskToBack(key)
                     } catch (e: Exception) {
                         "Error: ${e.javaClass.simpleName}: ${e.message}"
                     }
                 }
+                // A failed Binder call may have left the detached display alive.
+                // Plain release moves its task to the phone; never destroy a task.
+                val cleanup = if (!foreground && id != null && owner != null && owner === ExtendService.svc &&
+                    !s.superseded && (r == null || r.startsWith("Error"))) {
+                    try {
+                        owner.destroyVirtualDisplay(id)
+                        "; fallback release requested for display $id"
+                    } catch (e: Exception) {
+                        "; fallback release failed: ${e.javaClass.simpleName}"
+                    }
+                } else ""
                 main.post {
-                    log("$key to the main screen, ${if (foreground) "in front" else "in the background"} (queue $queueMs ms): $r")
+                    log("$key to the main screen, ${if (foreground) "in front" else "in the background"} (queue $queueMs ms): $r$cleanup")
                     if (r == null || r.startsWith("Error")) toast("Could not move ${s.label} to full screen: $r")
                     moving -= s
                     stopKeepAlive(s)
@@ -263,7 +282,7 @@ internal class FullScreenHandoff(
         main.postDelayed(task, if (foreground) 0L else 500L)
         updateCount()
         if (!zoomed && isExpandedShowing()) {
-            if (foreground) collapse() else afterBackgroundMove(key, wasShown)
+            if (foreground) collapse() else afterBackgroundMove(key, wasShown, rowDrop)
         }
     }
 
@@ -354,28 +373,43 @@ internal class FullScreenHandoff(
         }
         val focus = mainScreenFocus(svc)
         steps += "focus on the main screen: $focus"
-        // Schedule the 800 ms stability recheck asynchronously instead of sleeping on the single io thread.
+        // Posted before the move's completion callback removes s from moving.
+        main.post { if (!isShutDown() && !s.superseded && s in moving) rechecking += s }
         main.postDelayed({
-            if (isShutDown()) return@postDelayed
-            runIo {
-                val liveSvc = ExtendService.svc ?: return@runIo
-                if (isShutDown()) return@runIo
-                val nowTop = topOnMainScreen(liveSvc)
-                val note = when (classifyRecheck(nowTop, key, s.superseded, userLeft())) {
-                    RecheckVerdict.STILL_IN_FRONT -> "still in front after $FRONT_RECHECK_MS ms"
-                    RecheckVerdict.UNKNOWN -> "front unknown after $FRONT_RECHECK_MS ms"
-                    RecheckVerdict.SUPERSEDED -> "added to the bubble again within $FRONT_RECHECK_MS ms: not brought forward again"
-                    RecheckVerdict.USER_LEFT -> "the user went home/to recents within $FRONT_RECHECK_MS ms (front: $nowTop): not brought forward again"
-                    RecheckVerdict.RELAUNCH -> {
-                        val (ok, first) = launchOnMainScreen(liveSvc, key)
-                        "pushed behind $nowTop within $FRONT_RECHECK_MS ms, " +
-                            if (ok) "brought forward again: $first" else "bringing it forward again failed: $first"
-                    }
-                }
-                main.post { log("$key main-screen recheck: $note") }
+            if (s !in rechecking || isShutDown() || s.superseded || registry.contains(key)) {
+                rechecking.remove(s)
+                return@postDelayed
             }
+            val queued = runIo {
+                try {
+                    recheckFront(svc, s, key, began)
+                } finally {
+                    main.post { rechecking.remove(s) }
+                }
+            }
+            if (!queued) rechecking.remove(s)
         }, FRONT_RECHECK_MS)
         return steps.joinToString("; ")
+    }
+
+    private fun recheckFront(original: IRootService, s: BubbleSession, key: String, began: Long) {
+        fun userLeft() = userLeftAt >= began
+        fun stale() = ExtendService.svc !== original || isShutDown() || s.superseded
+        if (stale()) return
+        val nowTop = topOnMainScreen(original)
+        val note = when (classifyRecheck(nowTop, key, s.superseded, userLeft())) {
+            RecheckVerdict.STILL_IN_FRONT -> "still in front after $FRONT_RECHECK_MS ms"
+            RecheckVerdict.UNKNOWN -> "front unknown after $FRONT_RECHECK_MS ms"
+            RecheckVerdict.SUPERSEDED -> "added to the bubble again within $FRONT_RECHECK_MS ms: not brought forward again"
+            RecheckVerdict.USER_LEFT -> "the user went home/to recents within $FRONT_RECHECK_MS ms (front: $nowTop): not brought forward again"
+            RecheckVerdict.RELAUNCH -> {
+                if (stale() || userLeft()) return
+                val (ok, first) = launchOnMainScreen(original, key)
+                "pushed behind $nowTop within $FRONT_RECHECK_MS ms, " +
+                    if (ok) "brought forward again: $first" else "bringing it forward again failed: $first"
+            }
+        }
+        main.post { log("$key main-screen recheck: $note") }
     }
 
     /**

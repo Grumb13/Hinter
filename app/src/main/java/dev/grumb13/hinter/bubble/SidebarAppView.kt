@@ -108,7 +108,9 @@ class SidebarAppView(
         clipChildren = false
         contentDescription = baseDescription
         addView(iconView, LayoutParams(iconSize, iconSize, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
-        if (showLabel) addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        if (showLabel) addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            bottomMargin = ctx.dp(4)
+        })
         val b = ctx.dp(15)
         @SuppressLint("RtlHardcoded")
         addView(badge, LayoutParams(b, b, Gravity.TOP or Gravity.LEFT))
@@ -148,9 +150,14 @@ class SidebarAppView(
     /** The view's full height for the look: ring plus label (grows with font scale). */
     fun heightPx(): Int {
         if (!showLabel) return ringSize
+        // Reserve a stable line even between FPS samples, not for unlabelled icons.
+        val awakeGap = if (state?.awake == true) context.dp(3) else 0
+        if (!look.showFps && !look.names && label.text.isEmpty()) {
+            return maxOf(context.dp(48), ringSize + awakeGap)
+        }
         val fm = label.paint.fontMetricsInt
         val labelH = maxOf(context.dp(LABEL_DP), fm.descent - fm.ascent + context.dp(2))
-        return ringSize + labelH
+        return ringSize + labelH + context.dp(4) + awakeGap
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

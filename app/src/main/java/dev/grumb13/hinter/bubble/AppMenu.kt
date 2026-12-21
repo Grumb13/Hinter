@@ -38,7 +38,9 @@ data class AppMenuState(
     /** 1.7.0: the app's display now (true = landscape); null hides the Orientation row. */
     val landscape: Boolean? = null,
     /** 1.7.0: the orientation is the app's own choice (not from its manifest). */
-    val ownOrientation: Boolean = false
+    val ownOrientation: Boolean = false,
+    /** Beta9: live current orientation lock (true = landscape); null = no known lock. */
+    val lockedLandscape: Boolean? = null
 ) {
     val hasOwn: Boolean get() = own.values.any { it != null } || ownScale != null ||
         toggles.values.any { it.own != null } || ownOrientation
@@ -51,6 +53,12 @@ data class ToggleChoice(val global: Boolean, val own: Boolean?, val available: B
 data class AppMenuOption(val value: Int?, val selected: Boolean)
 
 object AppMenuModel {
+    /** What the Orientation row shows: a reliable lock wins over the display's current shape. */
+    data class OrientationDisplay(val landscape: Boolean, val locked: Boolean)
+
+    fun orientation(landscape: Boolean, lockedLandscape: Boolean?): OrientationDisplay =
+        OrientationDisplay(lockedLandscape ?: landscape, lockedLandscape != null)
+
     /** Global first, then the row's values from high to low, then Off. */
     fun options(kind: FpsPolicy.Kind, own: Int?): List<AppMenuOption> =
         listOf(AppMenuOption(null, own == null)) +
@@ -147,7 +155,9 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         }
         group(R.string.app_menu_group_panel)
         state.panelSize?.let { size -> row(size) { sizeRow(state.pkg, size) } }
-        state.landscape?.let { landscape -> row(landscape to state.ownOrientation) { orientationRow(state, landscape) } }
+        state.landscape?.let { landscape ->
+            row(Triple(landscape, state.ownOrientation, state.lockedLandscape)) { orientationRow(state, landscape) }
+        }
         if (state.showScale) row(state.globalScale to state.ownScale) { scaleRow(state) }
         toggle(AppToggle.SIXTY, R.string.app_menu_sixty, R.string.app_menu_on, R.string.app_menu_off)
         toggle(AppToggle.STEADY, R.string.app_menu_steady, R.string.app_menu_on, R.string.app_menu_off)
@@ -165,11 +175,15 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
 
     private fun orientationRow(state: AppMenuState, landscape: Boolean): View {
         val title = ctx.getString(R.string.app_menu_orientation)
+        val shown = AppMenuModel.orientation(landscape, state.lockedLandscape)
+        val locked = shown.locked
         return section(title, listOf(false, true).map { l ->
             val label = ctx.getString(if (l) R.string.app_menu_landscape else R.string.app_menu_portrait)
-            Pill(label, l == landscape, desc = "$title: $label") { listener.onOrientation(state.pkg, l) }
+            val desc = if (locked) "$title: $label, ${ctx.getString(R.string.app_menu_locked, label)}"
+                else "$title: $label"
+            Pill(label, l == shown.landscape, desc = desc, alwaysTap = locked) { listener.onOrientation(state.pkg, l) }
         }, note = ctx.getString(if (state.ownOrientation) R.string.app_menu_own else R.string.app_menu_from_app),
-            origin = if (state.ownOrientation) ctx.getString(R.string.app_menu_custom) else "")
+            origin = if (state.ownOrientation) ctx.getString(R.string.app_menu_custom) else "", locked = locked)
     }
 
     private fun toggleRow(pkg: String, t: AppToggle, c: ToggleChoice, labels: Triple<Int, Int, Int>): View {
@@ -244,7 +258,8 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
 
     private class Pill(
         val label: String, val selected: Boolean, val desc: String,
-        val global: Boolean = false, val enabled: Boolean = true, val onTap: () -> Unit
+        val global: Boolean = false, val enabled: Boolean = true, val alwaysTap: Boolean = false,
+        val onTap: () -> Unit
     )
 
     private fun groupHeader(title: String): View = LinearLayout(ctx).apply {
@@ -279,7 +294,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
 
     /** Keep summaries attached. Inflate the options for just the one open row. */
     private fun section(title: String, items: List<Pill>, note: String? = null, fps: Boolean = false,
-                        origin: String? = null): View = LinearLayout(ctx).apply {
+                        origin: String? = null, locked: Boolean = false): View = LinearLayout(ctx).apply {
         orientation = VERTICAL
         val choice = items.firstOrNull { it.selected }
         val source = when {
@@ -293,7 +308,9 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
             else raw ?: ctx.getString(R.string.app_menu_unavailable)
         val color = if (source == ctx.getString(R.string.app_menu_custom)) palette.live else palette.text
         val row = this
-        val summary = listOf(title, source, value).filter { it.isNotEmpty() }.joinToString(", ")
+        val lockLabel = if (locked) ctx.getString(R.string.app_menu_locked, value) else null
+        val summary = listOfNotNull(title, source, value.takeIf { it.isNotEmpty() }, lockLabel)
+            .filter { it.isNotEmpty() }.joinToString(", ")
         tag = ctx.getString(R.string.app_menu_open, summary)
         addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -302,6 +319,11 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
             if (source.isNotEmpty()) addView(text(source, 11f, withAlpha(color, 0xD0)).apply {
                 gravity = Gravity.CENTER
             }, LayoutParams(ctx.dp(64), LayoutParams.WRAP_CONTENT))
+            if (locked) addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_lock)
+                setColorFilter(withAlpha(color, 0xCC))
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LayoutParams(ctx.dp(12), ctx.dp(12)).apply { marginEnd = ctx.dp(3) })
             addView(text(value, 12f, color, bold = items.isNotEmpty()).apply {
                 gravity = Gravity.END
                 if (source.isNotEmpty()) minimumWidth = ctx.dp(58)
@@ -366,7 +388,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
                 contentDescription = p.desc
                 if (p.enabled) setOnClickListener {
                     LookAndroid.tick(this, look)
-                    if (!p.selected) p.onTap() else { fold(); onResize() }
+                    if (!p.selected || p.alwaysTap) p.onTap() else { fold(); onResize() }
                 }
             }
             v.minimumHeight = ctx.dp(48)

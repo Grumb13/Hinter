@@ -8,6 +8,7 @@ import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.bubble.IconSize
 import dev.grumb13.hinter.bubble.PanelSize
+import dev.grumb13.hinter.bubble.VideoMode
 
 /**
  * @author legendsayantan
@@ -16,6 +17,11 @@ class Prefs(val context: Context) {
     val prefs: SharedPreferences = context.getSharedPreferences("config", Context.MODE_PRIVATE)
     private val runtimePrefs: SharedPreferences =
         context.getSharedPreferences("runtime_state", Context.MODE_PRIVATE)
+
+    /** Device-local: never re-prompt on reconnect or after a user revokes access. */
+    var notificationChoiceSeen: Boolean
+        get() = runtimePrefs.getBoolean("notificationChoiceSeen", false)
+        set(value) { runtimePrefs.edit { putBoolean("notificationChoiceSeen", value) } }
 
     var allowedMiuiPerms: Boolean
         get() = runtimePrefs.getBoolean("allowedMiuiPerms", prefs.getBoolean("allowedMiuiPerms", false))
@@ -160,6 +166,16 @@ class Prefs(val context: Context) {
         get() = prefs.getBoolean("steadyWhilePlaying", false)
         set(value) {
             prefs.edit { putBoolean("steadyWhilePlaying", value) }
+        }
+
+    /**
+     * Settings → Panel → Video mode. Fit to panel by default; rotate within panel
+     * turns the video on its side to fill the panel.
+     */
+    var videoMode: VideoMode
+        get() = VideoMode.fromKey(prefs.getString("videoMode", null))
+        set(value) {
+            prefs.edit { putString("videoMode", value.key) }
         }
 
     /** The Settings switch behind [t]. */

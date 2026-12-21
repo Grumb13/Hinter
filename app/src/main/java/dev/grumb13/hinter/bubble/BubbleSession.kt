@@ -2,6 +2,7 @@ package dev.grumb13.hinter.bubble
 
 import android.graphics.drawable.Drawable
 import dev.grumb13.hinter.lib.KeepAliveConsumer
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One app parked in the bubble. Its virtual display id lives in
@@ -14,6 +15,9 @@ class BubbleSession(
     val icon: Drawable,
     spec: DisplaySpec
 ) {
+    /** Stable identity for orientation-lock evidence scoped to this session. */
+    internal val sessionId: Long = nextSessionId.incrementAndGet()
+
     /** The app's display size and density; 1.7.0: turned by Orientation in the app's menu. */
     @Volatile
     var spec: DisplaySpec = spec
@@ -28,4 +32,8 @@ class BubbleSession(
      */
     @Volatile
     var superseded = false
+
+    private companion object {
+        val nextSessionId = AtomicLong()
+    }
 }

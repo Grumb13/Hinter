@@ -15,6 +15,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.bubble.PanelPower
+import dev.grumb13.hinter.bubble.VideoMode
 import dev.grumb13.hinter.services.ExtendService
 import java.util.Locale
 
@@ -78,6 +79,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             ExtendService.instance?.controller?.onTapPositionLoggingChanged(checked)
         }
         refreshDragAway(root)
+        refreshVideoMode(root)
         bindSwitch(root, R.id.muteHiddenSwitch, prefs.muteHidden) {
             prefs.muteHidden = it
             ExtendService.instance?.controller?.onSoundSettingsChanged()
@@ -123,6 +125,19 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             if (next == prefs.dragAwayShowsNext) return@addOnButtonCheckedListener
             prefs.dragAwayShowsNext = next
             ExtendService.instance?.controller?.onPanelSettingsChanged()
+        }
+    }
+
+    /** Settings → Panel → Video mode: fit to panel (default) or rotate within panel. */
+    private fun refreshVideoMode(root: View) {
+        val group = root.findViewById<MaterialButtonToggleGroup>(R.id.videoModeGroup)
+        group.clearOnButtonCheckedListeners()
+        group.check(if (prefs.videoMode == VideoMode.ROTATE_WITHIN_PANEL) R.id.videoModeRotate else R.id.videoModeFit)
+        group.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            val mode = if (id == R.id.videoModeRotate) VideoMode.ROTATE_WITHIN_PANEL else VideoMode.FIT_TO_PANEL
+            if (mode == prefs.videoMode) return@addOnButtonCheckedListener
+            prefs.videoMode = mode
         }
     }
 

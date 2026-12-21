@@ -56,6 +56,10 @@ object AwakeLocks {
         return "wakelock" in o && "error" !in o && "exception" !in o && "denial" !in o && "permission" !in o
     }
 
+    /** Returns the ids whose release was not confirmed, for the next cleanup pass. */
+    fun releaseLeftovers(listed: List<Int>, live: Set<Int>, shell: (String) -> String?): List<Int> =
+        listed.filter { it !in live && !answered(shell(release(it))) }
+
     /** Displays to lock and displays to let go, from the wanted and the held ones. */
     fun plan(wanted: Set<Int>, held: Set<Int>): Pair<Set<Int>, Set<Int>> = (wanted - held) to (held - wanted)
 

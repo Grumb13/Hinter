@@ -6,6 +6,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClientCleanupTrackerTest {
+    @Test
+    fun aPreviousDeathCannotConsumeTheNewClientsGracePeriod() {
+        val gate = ClientCleanupGate()
+        val old = gate.next()
+        gate.next() // reconnect
+        val current = gate.next() // the new client also died
+        var cleanups = 0
+        gate.ifCurrent(old) { cleanups++ }
+        assertEquals(0, cleanups)
+        gate.ifCurrent(current) { cleanups++ }
+        assertEquals(1, cleanups)
+    }
+
+    @Test
+    fun registrationCannotFinishInTheMiddleOfCleanup() {
+        val gate = ClientCleanupGate()
+        val generation = gate.next()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.CountDownLatch(1)
+        gate.ifCurrent(generation) {
+            kotlin.concurrent.thread(isDaemon = true) {
+                entered.countDown()
+                gate.next()
+                done.countDown()
+            }
+            assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(!done.await(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+        }
+        assertTrue(done.await(2, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
     private val pkg = "com.example.game"
     private val held = "Display 7, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b held=true, refCount=1}"
 

@@ -1,10 +1,12 @@
 package dev.grumb13.hinter
 
+import android.Manifest
 import android.content.Intent
 import android.animation.ValueAnimator
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.net.toUri
@@ -35,6 +38,7 @@ import rikka.shizuku.Shizuku
 /** Setup readiness and the bubble's on/off orb (1.6.7) on the Status tab. */
 class StatusFragment : Fragment(R.layout.fragment_status) {
     private val prefs by lazy { Prefs(requireContext().applicationContext) }
+    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val main = Handler(Looper.getMainLooper())
     private var refreshTicks = 0
     private var pollRunnable: Runnable? = null
@@ -434,12 +438,25 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         try {
             BubbleSwitch.start(context)
         } catch (e: Exception) {
+            if (ExtendService.instance == null) {
+                prefs.bubbleEnabled = false
+                refresh()
+            }
             Toast.makeText(
                 context,
                 getString(R.string.status_start_failed, e.message ?: e.javaClass.simpleName),
                 Toast.LENGTH_LONG
             ).show()
             return
+        }
+        // Notifications are optional. Never override an Android permission choice via Shizuku.
+        if (Build.VERSION.SDK_INT >= 33 && isResumed && !prefs.notificationChoiceSeen) {
+            val permission = Manifest.permission.POST_NOTIFICATIONS
+            prefs.notificationChoiceSeen = true
+            if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED &&
+                !shouldShowRequestPermissionRationale(permission)) {
+                requestNotifications.launch(permission)
+            }
         }
         refreshTicks = 0
         // 1.7.0: nothing to wait for when the bubble is already connected.
