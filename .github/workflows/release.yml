@@ -78,6 +78,10 @@ jobs:
           HINTER_RELEASE_KEY_ALIAS: ${{ secrets.HINTER_KEY_ALIAS }}
           HINTER_RELEASE_KEY_PASSWORD: ${{ secrets.HINTER_KEY_PASSWORD }}
         run: |
+          : "${HINTER_RELEASE_STORE_PASSWORD:?Missing HINTER_KEYSTORE_PASSWORD}"
+          : "${HINTER_RELEASE_KEY_ALIAS:?Missing HINTER_KEY_ALIAS}"
+          : "${HINTER_RELEASE_KEY_PASSWORD:?Missing HINTER_KEY_PASSWORD}"
+          test -s "$HINTER_RELEASE_KEYSTORE" || { echo '::error::Empty or missing release keystore'; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             ./gradlew --no-daemon assembleRelease "-PhinterVersionSuffix=-snapshot.$(git rev-parse --short HEAD)"
           else
