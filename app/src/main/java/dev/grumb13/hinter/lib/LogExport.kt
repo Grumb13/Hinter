@@ -29,7 +29,7 @@ object LogExport {
         if (header.isNotEmpty()) sb.append(header.trimEnd()).append("\n\n")
         for (key in entries.keys.sorted()) {
             val line = lineOf(key, entries.getValue(key))
-            sb.append(if (tapPositions) line else withoutTapPosition(line)).append('\n')
+            sb.append(forSharing(line, tapPositions)).append('\n')
         }
         return sb.toString()
     }
@@ -43,6 +43,9 @@ object LogExport {
      * "Log tap positions" was on keep them in the store, and an export may go public.
      */
     fun withoutTapPosition(line: String): String = TAP_AT.replace(line, "$1 ($2)")
+
+    fun forSharing(line: String, tapPositions: Boolean): String =
+        if (tapPositions) line else withoutTapPosition(line)
 
     fun lineOf(key: String, value: String): String {
         val sep = key.lastIndexOf('|')

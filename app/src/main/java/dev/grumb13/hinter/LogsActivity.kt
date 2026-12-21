@@ -91,7 +91,8 @@ class LogsActivity : AppCompatActivity() {
         logAdapter = LogAdapter { entry ->
             val cm = getSystemService(ClipboardManager::class.java)
             val text = "${entry.time} ${entry.level.name} ${entry.message.trimEnd()}"
-            cm?.setPrimaryClip(ClipData.newPlainText("Hinter Log", text))
+            val shared = LogExport.forSharing(text, Prefs(applicationContext).logTapPositions)
+            cm?.setPrimaryClip(ClipData.newPlainText("Hinter Log", shared))
             Toast.makeText(applicationContext, R.string.logs_copied, Toast.LENGTH_SHORT).show()
         }
         findViewById<RecyclerView>(R.id.logsView).adapter = logAdapter

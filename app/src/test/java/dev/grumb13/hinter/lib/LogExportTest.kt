@@ -11,6 +11,13 @@ class LogExportTest {
     )
 
     @Test
+    fun individualLinesFollowTheCurrentSharingChoice() {
+        val raw = tapLine.values.single()
+        assertEquals("[Bubble] tap 3/40 on display 12 (1440x3120): DOWN=ok (3 ms), UP=ok (2 ms)", LogExport.forSharing(raw, false))
+        assertEquals(raw, LogExport.forSharing(raw, true))
+    }
+
+    @Test
     fun tapPositionsAreLeftOutByDefault() {
         val text = LogExport.format(tapLine, "")
         assertEquals(
