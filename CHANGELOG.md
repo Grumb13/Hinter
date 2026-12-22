@@ -2,7 +2,11 @@
 
 All notable changes to **Hinter** are documented in this file.
 
-## [1.9.0-beta1] (100) — Unreleased Release Candidate
+## [1.9.0-beta2] (101) — Unreleased Release Candidate
+
+- **Reverted explicit `setRequestedRefreshRate(60f)` (`DisplayHelper`)**: On Pixel / Android 17, `VirtualDisplayConfig.setRequestedRefreshRate(60f)` caused repeated 1,500 ms `drew nothing` stalls when repointing the virtual display from keep-alive `ImageReader` back to the panel `TextureView`. Restored the proven default virtual display creation path while keeping `hz=` logging.
+
+## [1.9.0-beta1] (100) — Internal Test Build
 
 ### Android 17 / Target SDK 37
 - Upgraded `targetSdk` from `36` to `37` (`minSdk = 29`, `compileSdk = 37`).
