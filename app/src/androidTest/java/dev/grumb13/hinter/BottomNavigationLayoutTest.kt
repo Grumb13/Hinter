@@ -1,8 +1,10 @@
 package dev.grumb13.hinter
 
+import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -179,9 +181,12 @@ class BottomNavigationLayoutTest {
 
     @Test
     fun dockKeepsWindowFocusOnTheActivityBetweenContentTaps() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        // Instrumentation can inherit a focused bubble display that disappears on reconnect.
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+        ActivityScenario.launch(MainActivity::class.java, options.toBundle()).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
+                assertEquals(Display.DEFAULT_DISPLAY, activity.window.decorView.display.displayId)
                 val dockWindow = dockDialog(activity).requireDialog().window!!
                 assertTrue(
                     "the dock window is not focusable",

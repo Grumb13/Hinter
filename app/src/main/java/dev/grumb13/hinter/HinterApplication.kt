@@ -1,6 +1,7 @@
 package dev.grumb13.hinter
 
 import android.app.Application
+import android.util.Log
 import dev.grumb13.hinter.lib.CrashLog
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
@@ -14,6 +15,20 @@ class HinterApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
-        HiddenApiBypass.addHiddenApiExemptions("")
+        tryHiddenApiSetup({ HiddenApiBypass.addHiddenApiExemptions("") }) { reason ->
+            Log.w("HinterApplication", "Hidden API setup unavailable: $reason")
+        }
     }
+}
+
+/** A refused exemption or incompatible library must not prevent the status UI from opening. */
+internal fun tryHiddenApiSetup(setup: () -> Boolean, warn: (String) -> Unit) {
+    val accepted = try {
+        setup()
+    } catch (e: Exception) {
+        return warn(e.javaClass.simpleName)
+    } catch (e: LinkageError) {
+        return warn(e.javaClass.simpleName)
+    }
+    if (!accepted) warn("refused")
 }

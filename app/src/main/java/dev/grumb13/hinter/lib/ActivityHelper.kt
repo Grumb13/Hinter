@@ -2,6 +2,7 @@ package dev.grumb13.hinter.lib
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -83,11 +84,15 @@ class ActivityHelper {
         private var listener: Any? = null
         private var unregister: Method? = null
 
+        // No public callback for another app's orientation requests. Registration can fail closed.
+        @SuppressLint("PrivateApi")
+        private fun taskListenerInterface(): Class<*> = Class.forName("android.app.ITaskStackListener")
+
         @Synchronized
         fun start(onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit = {}): Boolean {
             if (listener != null) return true
             return try {
-                val iface = Class.forName("android.app.ITaskStackListener")
+                val iface = taskListenerInterface()
                 val atm = activityTaskManager()
                 val register = atm.javaClass.methods.firstOrNull { m ->
                     m.name == "registerTaskStackListener" && m.parameterTypes.size == 1 &&
@@ -235,41 +240,27 @@ class ActivityHelper {
             return null
         }
 
+        internal fun launchOptions(displayId: Int, options: Bundle?): Bundle =
+            options ?: ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+
         /**
          * Launches [component] on [displayId]. [options]: ready ActivityOptions
          * (they must name the display themselves), else a plain launch there.
          */
-        @SuppressLint("PrivateApi")
         fun launchActivityOnDisplayID(
             component: ComponentName, displayId: Int, extraFlags: Int = 0, options: Bundle? = null
         ): String {
             val token = android.os.Binder.clearCallingIdentity()
             try {
-                // 1) Build the Intent
                 val intent = Intent()
                 intent.setComponent(component)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or extraFlags)
 
-                // 2) Build ActivityOptions via reflection
-                val optsBundle = options ?: run {
-                    val aoClass = Class.forName("android.app.ActivityOptions")
-                    val made = aoClass.getMethod("makeBasic").invoke(null)
-                    aoClass.getMethod("setLaunchDisplayId", Int::class.javaPrimitiveType).invoke(made, displayId)
-                    aoClass.getMethod("toBundle").invoke(made) as Bundle?
-                }
+                val optsBundle = launchOptions(displayId, options)
+                val iam = activityManager()
 
-                // 3) Get IActivityManager instance
-                val smClass = Class.forName("android.os.ServiceManager")
-                val getSvc = smClass.getMethod("getService", String::class.java)
-                val binder = getSvc.invoke(null, "activity")
-
-                val stubClass = Class.forName("android.app.IActivityManager\$Stub")
-                val asIface =
-                    stubClass.getMethod("asInterface", Class.forName("android.os.IBinder"))
-                val iam = asIface.invoke(null, binder)
-
-                // 4) Find the startActivityAsUser method dynamically to match current API
-                val iamClass = Class.forName("android.app.IActivityManager")
+                // Match startActivityAsUser to the device's framework interface.
+                val iamClass = activityManagerInterface()
                 var targetMethod: Method? = null
                 for (m in iamClass.getMethods()) {
                     if (m.name != "startActivityAsUser") continue
@@ -319,7 +310,7 @@ class ActivityHelper {
                     )
                 }
 
-                // 5) Invoke and verify ActivityManager.START_* return code (< 0 indicates failure)
+                // Negative ActivityManager.START_* codes indicate failure.
                 val result = targetMethod.invoke(iam, *invokeArgs)
                 if (result is Int && result < 0) {
                     return "Error: startActivityAsUser failed on display $displayId (code=$result)"
@@ -336,8 +327,8 @@ class ActivityHelper {
          * Sends [pkg]'s task(s) to the back of the main display: hidden behind
          * whatever is in front, still running, visible in the app list.
          *
-         * Android 12+ has no moveTaskToBack(taskId) for other apps' tasks (the
-         * old IActivityManager call is tried first for older builds). Instead
+         * If the device lacks the old moveTaskToBack(int) method for other
+         * apps' tasks, use the task switch fallback instead:
          * the task that should be in front - [frontTaskId], recorded before
          * [pkg] landed on the main screen, else the newest other task there -
          * is brought back to the front with IActivityTaskManager.moveTaskToFront
@@ -354,11 +345,12 @@ class ActivityHelper {
 
             // 1) IActivityManager.moveTaskToBack(taskId) - legacy, removed on newer builds.
             try {
-                val iam = Class.forName("android.app.IActivityManager\$Stub")
-                    .getMethod("asInterface", IBinder::class.java)
-                    .invoke(null, serviceBinder("activity"))
-                val m = iam.javaClass.methods.firstOrNull { it.name == "moveTaskToBack" && it.parameterTypes.size == 1 }
+                val m = activityManagerInterface().methods.firstOrNull {
+                    it.name == "moveTaskToBack" && it.parameterTypes.singleOrNull() == Int::class.javaPrimitiveType &&
+                        it.returnType == Boolean::class.javaPrimitiveType
+                }
                 if (m != null) {
+                    val iam = activityManager()
                     var any = false
                     for (id in mine) if (m.invoke(iam, id) as Boolean) any = true
                     if (any) return "moveTaskToBack(${mine.joinToString()}) -> true"
@@ -479,18 +471,32 @@ class ActivityHelper {
             return if (r.startsWith("Launched")) "went to the home screen" else "going home failed: ${r.lineSequence().firstOrNull()}"
         }
 
-        private fun serviceBinder(name: String): Any? =
-            Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, name)
+        // Context services expose SDK wrappers, not the shell's Binder interfaces. Never cache a proxy.
+        @SuppressLint("PrivateApi")
+        private fun serviceBinder(name: String): IBinder =
+            Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+                .invoke(null, name) as? IBinder ?: error("System service unavailable: $name")
 
-        /** IActivityTaskManager, the binder the system's own task commands use. */
-        private fun activityTaskManager(): Any {
-            val getService = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
-            return Class.forName("android.app.IActivityTaskManager\$Stub")
+        // Match shell startActivityAsUser and optional legacy task methods against the device API.
+        @SuppressLint("PrivateApi")
+        private fun activityManagerInterface(): Class<*> = Class.forName("android.app.IActivityManager")
+
+        // Starting another app as the shell user requires the framework's activity service.
+        @SuppressLint("PrivateApi")
+        private fun activityManager(): Any =
+            Class.forName("android.app.IActivityManager\$Stub")
                 .getMethod("asInterface", IBinder::class.java)
-                .invoke(null, getService.invoke(null, "activity_task"))!!
-        }
+                .invoke(null, serviceBinder("activity"))!!
 
-        /** IWindowManager, the binder behind the `wm` command. */
+        // Public AppTask APIs only manage the caller's tasks, not the apps hosted by Hinter.
+        @SuppressLint("PrivateApi")
+        private fun activityTaskManager(): Any =
+            Class.forName("android.app.IActivityTaskManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, serviceBinder("activity_task"))!!
+
+        // Public insets controls cannot hide transient bars on a different app's display.
+        @SuppressLint("PrivateApi")
         private fun windowManager(): Any =
             Class.forName("android.view.IWindowManager\$Stub")
                 .getMethod("asInterface", IBinder::class.java)
@@ -1405,27 +1411,15 @@ class ActivityHelper {
             return if (found.isEmpty()) "no windows found on display $displayId" else found.joinToString("; ").take(1500)
         }
 
-        @SuppressLint("PrivateApi")
         fun removePackageTask(context: Context, pkg: String?) {
             if (pkg.isNullOrEmpty()) return
-            // 1) Reflectively get the ActivityTaskManager service binder
-            val sm = Class.forName("android.os.ServiceManager")
-            val getService = sm.getMethod("getService", String::class.java)
-            val b = getService.invoke(null, "activity_task") as IBinder?
-
-            // 2) Get IActivityTaskManager
-            val stub = Class.forName("android.app.IActivityTaskManager\$Stub")
-            val asInterface = stub.getMethod("asInterface", IBinder::class.java)
-            val atm = asInterface.invoke(null, b)
-
-            // 3) Enumerate recent tasks to find task IDs for 'pkg'
+            val atm = activityTaskManager()
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val recent = am.getRecentTasks(
                 100,
                 ActivityManager.RECENT_WITH_EXCLUDED
             )
 
-            // 4) For each matching task, call removeTask(taskId)
             val removeTask = atm.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType)
             for (info in recent) {
                 val matches = info.baseActivity?.packageName == pkg ||

@@ -34,7 +34,7 @@ android {
     defaultConfig {
         applicationId = "dev.grumb13.hinter"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 99
         versionName = "1.8.0"
 
