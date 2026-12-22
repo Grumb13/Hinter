@@ -3293,13 +3293,21 @@ class BubbleController(
         false
     }
 
+    /** Cached manifest game-flag per package (main thread only; avoids repeated PackageManager Binder IPC). */
+    private val gameAppCache = HashMap<String, Boolean>()
+
     /** Whether [pkg]'s manifest calls it a game; null when Android does not know the package. */
-    private fun isGameApp(pkg: String): Boolean? = try {
-        val info = ctx.packageManager.getApplicationInfo(pkg, 0)
-        @Suppress("DEPRECATION")
-        info.category == ApplicationInfo.CATEGORY_GAME || (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-    } catch (_: Exception) {
-        null
+    private fun isGameApp(pkg: String): Boolean? {
+        gameAppCache[pkg]?.let { return it }
+        return try {
+            val info = ctx.packageManager.getApplicationInfo(pkg, 0)
+            @Suppress("DEPRECATION")
+            val isGame = info.category == ApplicationInfo.CATEGORY_GAME || (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            gameAppCache[pkg] = isGame
+            isGame
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Display id -> uptime of its last bottom-bar check (main thread only). */
@@ -3370,6 +3378,8 @@ class BubbleController(
 
     /** Displays whose failed bar hide was logged already (main thread), so a sweep never floods the log. */
     private val barHideFailLogged = HashSet<Int>()
+    /** Displays with a transient-bar hide IPC already queued/running on [shellIo]. */
+    private val barHideInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     /** 1.7.0: display [id] is gone (ids only grow): drop what the bar checks kept for it. */
     private fun forgetDisplay(id: Int) {
@@ -3377,22 +3387,30 @@ class BubbleController(
         bottomBarHiddenLogged.remove(id)
         powerKeyBarDisplays.remove(id)
         barHideFailLogged.remove(id)
+        barHideInFlight.remove(id)
     }
 
     /** Hides transient bars on display [id] on [shellIo]; logs when [why] is set, or the first failure per display. */
     private fun hideTransientBarsOn(id: Int, key: String, why: String?) {
-        runShell {
-            val r = try {
-                ExtendService.svc?.hideTransientBars(id) ?: "no connection to Shizuku"
-            } catch (e: Exception) {
-                "Error: ${e.javaClass.simpleName}: ${e.message}"
-            }
-            if (why == null && r == "ok") return@runShell
-            main.post {
-                if (why == null && !barHideFailLogged.add(id)) return@post
-                log("bottom bar on display $id ($key): hide Android's temporary bar (${why ?: "again"}): $r")
+        if (why == null && !barHideInFlight.add(id)) return
+        if (why != null) barHideInFlight.add(id)
+        val queued = runShell {
+            try {
+                val r = try {
+                    ExtendService.svc?.hideTransientBars(id) ?: "no connection to Shizuku"
+                } catch (e: Exception) {
+                    "Error: ${e.javaClass.simpleName}: ${e.message}"
+                }
+                if (why == null && r == "ok") return@runShell
+                main.post {
+                    if (why == null && !barHideFailLogged.add(id)) return@post
+                    log("bottom bar on display $id ($key): hide Android's temporary bar (${why ?: "again"}): $r")
+                }
+            } finally {
+                barHideInFlight.remove(id)
             }
         }
+        if (!queued) barHideInFlight.remove(id)
     }
 
     /**

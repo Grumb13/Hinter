@@ -279,21 +279,20 @@ class Prefs(val context: Context) {
     }
 
     /** Lab 8: apps that keep running with the screen off (anti-sleep), per app. */
-    @Volatile
+    private val awakeLock = Any()
     private var cachedAwakeRaw: String? = null
-    @Volatile
     private var cachedAwakeSet: Set<String> = emptySet()
 
     var awakePackages: Set<String>
-        get() {
+        get() = synchronized(awakeLock) {
             val raw = prefs.getString("awakePackages", "").orEmpty()
             if (raw == cachedAwakeRaw) return cachedAwakeSet
             val parsed = if (raw.isEmpty()) emptySet() else raw.split('\n').filter { it.isNotBlank() }.toSet()
             cachedAwakeRaw = raw
             cachedAwakeSet = parsed
-            return parsed
+            parsed
         }
-        set(value) {
+        set(value) = synchronized(awakeLock) {
             val formatted = value.sorted().joinToString("\n")
             cachedAwakeRaw = formatted
             cachedAwakeSet = value.toSet()
@@ -302,8 +301,9 @@ class Prefs(val context: Context) {
 
     fun isAwake(pkg: String): Boolean = pkg in awakePackages
 
-    fun setAwake(pkg: String, on: Boolean) {
-        awakePackages = if (on) awakePackages + pkg else awakePackages - pkg
+    fun setAwake(pkg: String, on: Boolean) = synchronized(awakeLock) {
+        val current = awakePackages
+        awakePackages = if (on) current + pkg else current - pkg
     }
 
     /** Lab 8: where the sidebar handle sits - its centre as a part of the screen height. */

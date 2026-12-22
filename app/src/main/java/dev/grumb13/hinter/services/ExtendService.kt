@@ -215,6 +215,7 @@ class ExtendService : Service(), BubbleController.Host {
      */
     private fun onRootProcessLost() {
         main.post {
+            if (destroyed || svc != null) return@post
             MediaCore.mInstance?.virtualDisplayIds?.clear()
             if (controllerLazy.isInitialized()) {
                 controller.onEngineLost()
