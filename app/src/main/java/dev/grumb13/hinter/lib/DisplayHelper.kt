@@ -354,6 +354,19 @@ class DisplayHelper {
                         }
                     }
                     try {
+                        if (vd == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            vd = try {
+                                val cfg = VirtualDisplayConfig.Builder(name, width, height, dpi)
+                                    .setFlags(flags)
+                                    .setSurface(surface)
+                                    .setRequestedRefreshRate(TARGET_VIRTUAL_REFRESH_HZ)
+                                    .build()
+                                dm.createVirtualDisplay(cfg)?.also { path = "config-60hz" }
+                            } catch (t: Throwable) {
+                                android.util.Log.d("HinterDebug", "60 Hz VirtualDisplayConfig refused for flags $flags: ${t.message}")
+                                null
+                            }
+                        }
                         if (vd == null) vd = dm.createVirtualDisplay(name, width, height, dpi, surface, flags)
                         if (vd != null) {
                             val id = vd.display.displayId
@@ -394,6 +407,9 @@ class DisplayHelper {
             android.util.Log.e("HinterDebug", "Returning -1 from createVirtualDisplay")
             return -1
         }
+
+        /** Explicit 60 Hz pacing on Android 14+ so Java Display.getRefreshRate() and SurfaceFlinger VSYNC agree. */
+        const val TARGET_VIRTUAL_REFRESH_HZ = 60f
 
         /** What the VD_CUTOUT line says when a video display skips the phone's cutout. */
         const val VIDEO_NO_CUTOUT = "video display - phone cutout not copied"
@@ -444,7 +460,10 @@ class DisplayHelper {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 throw UnsupportedOperationException("cutout needs Android 14+")
             }
-            val b = VirtualDisplayConfig.Builder(name, width, height, dpi).setFlags(flags).setSurface(surface)
+            val b = VirtualDisplayConfig.Builder(name, width, height, dpi)
+                .setFlags(flags)
+                .setSurface(surface)
+                .setRequestedRefreshRate(TARGET_VIRTUAL_REFRESH_HZ)
             b.javaClass.getMethod("setDisplayCutout", DisplayCutout::class.java).invoke(b, cutout)
             return dm.createVirtualDisplay(b.build())
         }
@@ -482,13 +501,14 @@ class DisplayHelper {
             val dispFlags = rawFlags?.let { "0x" + Integer.toHexString(it) } ?: "?"
             // Display.FLAG_OWN_FOCUS = 1 << 11 (hidden): did Android keep OWN_FOCUS?
             val ownFocus = rawFlags?.let { (it and (1 shl 11)) != 0 }?.toString() ?: "?"
+            val hz = try { String.format(java.util.Locale.ROOT, "%.1f", vd.display.refreshRate) } catch (_: Throwable) { "?" }
             val verdict = when {
                 requested == null -> "not requested ($why)"
                 path == "config" && vdTop == d0Top -> "applied"
                 path == "config" -> "ignored by Android"
                 else -> "refused (${error ?: "unknown"})"
             }
-            return "VD_CUTOUT $verdict path=$path flag=${insetsFlagState()} reqFlags=0x${Integer.toHexString(flags)} " +
+            return "VD_CUTOUT $verdict path=$path hz=$hz flag=${insetsFlagState()} reqFlags=0x${Integer.toHexString(flags)} " +
                 "displayFlags=$dispFlags ownFocus=$ownFocus d0Top=${d0Top ?: "-"} vdTop=${vdTop ?: "none"}"
         }
 
@@ -537,8 +557,11 @@ class DisplayHelper {
                 creationReports.remove(displayId)
             }
             // A VirtualDevice display: its device goes once the display is released.
-            VirtualDeviceDisplays.closeFor(displayId)
-            releaseQuietly(surfaceToRelease)
+            try {
+                VirtualDeviceDisplays.closeFor(displayId)
+            } finally {
+                releaseQuietly(surfaceToRelease)
+            }
             // The caller still learns that the release itself failed.
             failure?.let { throw it }
         }

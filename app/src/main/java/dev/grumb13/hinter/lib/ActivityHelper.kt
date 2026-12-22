@@ -686,17 +686,13 @@ class ActivityHelper {
             val fromRecents = atm.javaClass.methods.firstOrNull {
                 it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
             } ?: return MoveIn(false, "ADD_R unavailable (no startActivityFromRecents on this Android build)")
-            // Lab5: an app in FRONT of its display first gets the app under it
-            // brought forward quietly, so it leaves as a hidden app (QuietAdd.under).
+            // 1.9.0: move the running task to its new display BEFORE bringing the task
+            // under it forward on the previous display. Running UNDER_R first can push
+            // a live full-screen game into PAUSING / lose mFocusedApp on Display 0 right
+            // as startActivityFromRecents reparents it (AOSP ActivityRecord.onDisplayChanged).
             val picked = mine.first { it.taskId == taskId }
-            val underLog = if (boolField(picked, "isVisible") == true) {
-                try {
-                    bringUnderForward(context, atm, fromRecents, all, taskId, displayOf(picked))
-                } catch (e: Throwable) {
-                    "UNDER_R failed: ${e.javaClass.simpleName}: ${e.message}".take(160)
-                }
-            } else null
-            val underNote = if (underLog == null) "" else "$underLog; "
+            val wasVisible = boolField(picked, "isVisible") == true
+            val prevDisplayId = displayOf(picked)
             // Only the quiet options: an animated switch would lay the grey again,
             // so when both are refused the old path runs instead.
             val options = ArrayList<Pair<String, android.os.Bundle?>>()
@@ -719,7 +715,7 @@ class ActivityHelper {
                 }
             }
             val refusedNote = if (refused.isEmpty()) "" else " (refused: ${refused.joinToString("; ")})"
-            if (how == null) return MoveIn(false, "${underNote}ADD_R task=$taskId refused$refusedNote")
+            if (how == null) return MoveIn(false, "ADD_R task=$taskId refused$refusedNote")
             val t1 = SystemClock.uptimeMillis()
             var onTop = isTopOnDisplay(context, pkg, displayId)
             while (!onTop && SystemClock.uptimeMillis() - t1 < 300) {
@@ -727,8 +723,16 @@ class ActivityHelper {
                 onTop = isTopOnDisplay(context, pkg, displayId)
             }
             val t2 = SystemClock.uptimeMillis()
-            val head = "${underNote}ADD_R task=$taskId (${pick.why}) $how$refusedNote res=$res moveMs=${t1 - t0}"
-            return if (onTop) MoveIn(true, "$head, on top after ${t2 - t1} ms")
+            val underLog = if (onTop && wasVisible) {
+                try {
+                    bringUnderForward(context, atm, fromRecents, all, taskId, prevDisplayId)
+                } catch (e: Throwable) {
+                    "UNDER_R failed: ${e.javaClass.simpleName}: ${e.message}".take(160)
+                }
+            } else null
+            val underNote = if (underLog == null) "" else "; $underLog"
+            val head = "ADD_R task=$taskId (${pick.why}) $how$refusedNote res=$res moveMs=${t1 - t0}"
+            return if (onTop) MoveIn(true, "$head, on top after ${t2 - t1} ms$underNote")
             else MoveIn(false, "$head, not on top of display $displayId after ${t2 - t1} ms")
         }
 

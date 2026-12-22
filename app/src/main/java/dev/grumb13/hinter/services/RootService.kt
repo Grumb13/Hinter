@@ -196,8 +196,11 @@ class RootService() : IRootService.Stub() {
                 ActivityHelper.MoveBehind(false, "PARK_B failed: ${e.javaClass.simpleName}: ${e.message}")
             }
             if (!behind.done) {
-                DisplayHelper.destroyVirtualDisplay(displayId)
-                unregisterOrientationWatch(displayId)
+                try {
+                    DisplayHelper.destroyVirtualDisplay(displayId)
+                } finally {
+                    unregisterOrientationWatch(displayId)
+                }
                 return "${behind.log}; old path: ${ActivityHelper.parkWhenOnMainScreen(ctx, packageName, front)}"
             }
             // v1.4.7: the display is empty now. Release it without SystemUI's
@@ -205,8 +208,11 @@ class RootService() : IRootService.Stub() {
             // display transition is left for the user's next action.
             val mode = releaseMode(ctx, displayId)
             if (!mode.safe) return "${behind.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
-            DisplayHelper.destroyVirtualDisplay(displayId)
-            unregisterOrientationWatch(displayId)
+            try {
+                DisplayHelper.destroyVirtualDisplay(displayId)
+            } finally {
+                unregisterOrientationWatch(displayId)
+            }
             "${behind.log}; ${mode.log}"
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
@@ -235,8 +241,11 @@ class RootService() : IRootService.Stub() {
             if (!mode.safe) {
                 return "${ActivityHelper.FRONT_KEEP}${front.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
             }
-            DisplayHelper.destroyVirtualDisplay(displayId)
-            unregisterOrientationWatch(displayId)
+            try {
+                DisplayHelper.destroyVirtualDisplay(displayId)
+            } finally {
+                unregisterOrientationWatch(displayId)
+            }
             "${ActivityHelper.FRONT_DONE}${front.log}; ${mode.log}; display $displayId released"
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
@@ -257,8 +266,11 @@ class RootService() : IRootService.Stub() {
             // left on the display.
             val mode = releaseMode(requireCtx(), displayId)
             if (!mode.safe) return "KEEP ${mode.log}; display $displayId kept so nothing on it is closed"
-            DisplayHelper.destroyVirtualDisplay(displayId)
-            unregisterOrientationWatch(displayId)
+            try {
+                DisplayHelper.destroyVirtualDisplay(displayId)
+            } finally {
+                unregisterOrientationWatch(displayId)
+            }
             "DONE ${mode.log}; display $displayId released"
         } catch (e: Exception) {
             "Error: ${e.javaClass.simpleName}: ${e.message}"
@@ -373,9 +385,12 @@ class RootService() : IRootService.Stub() {
     }
 
     override fun destroyVirtualDisplay(displayId: Int) {
-        DisplayHelper.destroyVirtualDisplay(displayId)
-        unregisterOrientationWatch(displayId)
-        recentsSoon(RECENTS_AFTER_MOVE_MS)
+        try {
+            DisplayHelper.destroyVirtualDisplay(displayId)
+        } finally {
+            unregisterOrientationWatch(displayId)
+            recentsSoon(RECENTS_AFTER_MOVE_MS)
+        }
     }
 
     override fun destroyAllVirtualDisplays(): Int {
