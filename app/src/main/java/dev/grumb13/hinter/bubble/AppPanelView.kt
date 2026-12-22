@@ -52,6 +52,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
     private var sawFrame = false
     private var spec: DisplaySpec? = null
     private var texture: TextureView? = null
+    private var surfaceIdHash: Int = 0
     private val toDisplay = Matrix()
     private val stats = FrameStats()
 
@@ -96,6 +97,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
                 st.setDefaultBufferSize(spec.width, spec.height)
                 val s = Surface(st)
                 surface = s
+                surfaceIdHash = System.identityHashCode(s)
                 listener?.onPanelSurface(key, s)
             }
 
@@ -192,7 +194,10 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
 
     fun clear() {
         val k = key
-        val frames = stats.summary(System.currentTimeMillis(), System.nanoTime())
+        val frames = stats.summary(System.currentTimeMillis(), System.nanoTime())?.let { base ->
+            if (surfaceIdHash != 0) "$base; surface=0x${Integer.toHexString(surfaceIdHash)}" else base
+        }
+        surfaceIdHash = 0
         val hitches = hitchWatch.stop()
         val summary = when {
             frames == null -> null

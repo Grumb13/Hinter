@@ -102,12 +102,20 @@ class FrameStats {
     }
 
     /**
-     * One line, or null when too few frames arrived to say anything. With
-     * [wallNowMs] (System.currentTimeMillis at [nowNs]) each long gap also names
-     * its time of day.
+     * One line, or null when too few frames arrived to say anything (unless a
+     * trailing silence of at least [MIN_TRAILING_FREEZE_MS] occurred after at
+     * least one frame, so a freeze right after launch/reparent is still logged).
+     * With [wallNowMs] (System.currentTimeMillis at [nowNs]) each long gap also
+     * names its time of day.
      */
     fun summary(wallNowMs: Long? = null, nowNs: Long = lastNs): String? {
-        if (frames < MIN_FRAMES) return null
+        val trailingMs = if (frames > 0 && nowNs > lastNs) (nowNs - lastNs) / 1_000_000L else 0L
+        if (frames < MIN_FRAMES) {
+            if (frames > 0 && trailingMs >= MIN_TRAILING_FREEZE_MS) {
+                return "$frames frames before trailing silence $trailingMs ms"
+            }
+            return null
+        }
         val gaps = frames - 1
         val typical = percentile(gapsMs, gaps, 50)
         // p95/p99 show slow stretches the median hides; a screen switching
@@ -155,6 +163,9 @@ class FrameStats {
                 if (topMadeMs[i] >= 0) line.append(" (composed ").append(topMadeMs[i]).append(" ms)")
             }
         }
+        if (trailingMs > 50L) {
+            line.append("; trailing silence ").append(trailingMs).append(" ms")
+        }
         return line.toString()
     }
 
@@ -195,5 +206,7 @@ class FrameStats {
          * different clocks. Generous on purpose: a real stall of several seconds must count.
          */
         const val MAX_DELAY_MS = 60_000L
+        /** Trailing silence after < MIN_FRAMES that is still reported as a likely freeze. */
+        const val MIN_TRAILING_FREEZE_MS = 500L
     }
 }

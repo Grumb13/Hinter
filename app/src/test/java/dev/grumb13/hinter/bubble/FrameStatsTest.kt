@@ -188,4 +188,29 @@ class FrameStatsTest {
         s.feed(601, 16)
         assertFalse(s.summary()!!.contains("longest gaps"))
     }
+
+    @Test
+    fun trailingSilence_afterSteadyPlay_isReported() {
+        val s = FrameStats()
+        val last = s.feed(100, 16)
+        val line = s.summary(nowNs = last + 2_400 * ms)!!
+        assertTrue(line, line.contains("trailing silence 2400 ms"))
+    }
+
+    @Test
+    fun trailingSilence_afterFewFrames_stillReportsFreeze() {
+        val s = FrameStats()
+        val last = s.feed(5, 16)
+        val line = s.summary(nowNs = last + 1_800 * ms)
+        assertNotNull(line)
+        assertTrue(line!!, line.contains("5 frames before trailing silence 1800 ms"))
+    }
+
+    @Test
+    fun noTrailingSilence_whenClosedPromptly() {
+        val s = FrameStats()
+        val last = s.feed(100, 16)
+        val line = s.summary(nowNs = last + 20 * ms)!!
+        assertFalse(line, line.contains("trailing silence"))
+    }
 }
