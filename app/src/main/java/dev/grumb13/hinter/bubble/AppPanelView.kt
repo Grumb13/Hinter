@@ -53,6 +53,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
     private var spec: DisplaySpec? = null
     private var texture: TextureView? = null
     private var surfaceIdHash: Int = 0
+    private var statsFrozenAtNs: Long = 0L
     private val toDisplay = Matrix()
     private val stats = FrameStats()
 
@@ -84,6 +85,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         this.key = key
         this.spec = spec
         sawFrame = false
+        statsFrozenAtNs = 0L
         frameCount = 0L
         lookedFrames = 0L
         lookedAt = SystemClock.uptimeMillis()
@@ -192,9 +194,16 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    /** Marks when the panel surface was parked so collapse-animation time is not counted as trailing silence. */
+    fun freezeStats() {
+        if (statsFrozenAtNs == 0L) statsFrozenAtNs = System.nanoTime()
+    }
+
     fun clear() {
         val k = key
-        val frames = stats.summary(System.currentTimeMillis(), System.nanoTime())?.let { base ->
+        val endNs = if (statsFrozenAtNs > 0L) statsFrozenAtNs else System.nanoTime()
+        statsFrozenAtNs = 0L
+        val frames = stats.summary(System.currentTimeMillis(), endNs)?.let { base ->
             if (surfaceIdHash != 0) "$base; surface=0x${Integer.toHexString(surfaceIdHash)}" else base
         }
         surfaceIdHash = 0

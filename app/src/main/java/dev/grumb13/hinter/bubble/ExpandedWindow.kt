@@ -1219,6 +1219,11 @@ class ExpandedWindow(
         awakeSwitch.alpha = if (available) 1f else 0.4f
     }
 
+    /** Freezes panel frame-stats timing when the display is parked ahead of a close animation. */
+    fun freezePanelStats() {
+        panel.freezeStats()
+    }
+
     /** Black over the panel while its app moves to a new display; [showApp] takes it away. */
     fun coverContent() {
         val v = View(ctx).apply {

@@ -201,7 +201,10 @@ class BubbleController(
 
     // Debounces `cmd game set --fps N` (and, 1.7.0, the hidden mute) after parking so
     // EGL surface swaps settle and rapid bubble switches never ping-pong Game Mode or sound.
+    /** Pending per-app hidden-FPS caps (debounced so quick close/reopen avoids Game Mode flapping). */
     private val pendingFpsCaps = HashMap<String, Runnable>()
+    /** Pending per-app hidden mutes (short delay so quick switch back never mutes). */
+    private val pendingMutes = HashMap<String, Runnable>()
 
     // 1.6.5: "pkg#display" whose "windows on display" line was logged in this bubble run,
     // and how many per app (main thread).
@@ -1044,7 +1047,10 @@ class BubbleController(
      */
     private fun park(key: String, hidden: Boolean = true) {
         val s = registry.get(key) ?: return
-        if (shownKey == key) panelSurface = null
+        if (shownKey == key) {
+            panelSurface = null
+            expanded.freezePanelStats()
+        }
         // 1.7.0: after the caller has cleared shownKey (collapse, picker, switch) -
         // also when parking fails below, so 60 Hz, Steady and the playing limits
         // never stay set for a game that left the panel.
@@ -1117,19 +1123,29 @@ class BubbleController(
         cancelPendingFpsCap(key)
         // 1.7.0: an app whose last reset failed still gets the (cheap) undo, so it is tried again.
         val fps = anyFpsLimitSetting() || fpsLimiter.isCapped(key) || fpsLimiter.needsRestore(key)
-        // 1.7.0: Mute hidden apps waits the same moment, so a quick switch back (or a panel
+        // 1.7.0: Mute hidden apps waits a short moment, so a quick switch back (or a panel
         // picture that comes straight back, with the app still shown) never mutes it.
         val mute = prefs.toggleFor(AppToggle.MUTE, key)
-        if (!fps && !mute) return
-        val task = Runnable {
-            pendingFpsCaps.remove(key)
-            if (isShutDown) return@Runnable
-            if (registry.get(key) == null || shownKey == key) return@Runnable
-            if (fps) applyFpsLimit(key, shown = false)
-            if (mute) applySound(key, shown = false)
+        if (fps) {
+            val task = Runnable {
+                pendingFpsCaps.remove(key)
+                if (isShutDown) return@Runnable
+                if (registry.get(key) == null || shownKey == key) return@Runnable
+                applyFpsLimit(key, shown = false)
+            }
+            pendingFpsCaps[key] = task
+            main.postDelayed(task, HIDDEN_FPS_CAP_DELAY_MS)
         }
-        pendingFpsCaps[key] = task
-        main.postDelayed(task, HIDDEN_FPS_CAP_DELAY_MS)
+        if (mute) {
+            val muteTask = Runnable {
+                pendingMutes.remove(key)
+                if (isShutDown) return@Runnable
+                if (registry.get(key) == null || shownKey == key) return@Runnable
+                applySound(key, shown = false)
+            }
+            pendingMutes[key] = muteTask
+            main.postDelayed(muteTask, HIDDEN_MUTE_DELAY_MS)
+        }
     }
 
     /** 1.6.5: true when a Settings → Performance row sets a limit. */
@@ -1261,11 +1277,14 @@ class BubbleController(
 
     private fun cancelPendingFpsCap(key: String) {
         pendingFpsCaps.remove(key)?.let { main.removeCallbacks(it) }
+        pendingMutes.remove(key)?.let { main.removeCallbacks(it) }
     }
 
     private fun cancelAllPendingFpsCaps() {
         pendingFpsCaps.values.forEach { main.removeCallbacks(it) }
         pendingFpsCaps.clear()
+        pendingMutes.values.forEach { main.removeCallbacks(it) }
+        pendingMutes.clear()
     }
 
     /**
@@ -3526,8 +3545,10 @@ class BubbleController(
         const val REBUILD_TRIES = 10
         const val REBUILD_RETRY_MS = 300L
         const val RING_IDLE_TICK_MS = 10_000L
-        /** Settle delay after park() before the hidden fps limit (v1.5.7: 450 ms; 1.6.6: 200 ms, short hides ran uncapped). */
-        const val HIDDEN_FPS_CAP_DELAY_MS = 200L
+        /** Debounce after park() before applying the hidden FPS cap so quick close/reopen does not flap Game Mode. */
+        const val HIDDEN_FPS_CAP_DELAY_MS = 1_500L
+        /** Short settle delay after park() before muting a hidden app. */
+        const val HIDDEN_MUTE_DELAY_MS = 200L
 
         /** 1.7.0: how long after a turn the display's new size is looked at ([TurnCheck]). */
         const val TURN_CHECK_MS = 500L
