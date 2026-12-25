@@ -1,12 +1,12 @@
 name: Device report
-description: Hinter does not work as expected on your phone.
+description: Elsewhere does not work as expected on your phone.
 title: "[Device] "
 labels: ["device report"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing Hinter on your phone. The exported log answers most questions,
+        Thanks for testing Elsewhere on your phone. The exported log answers most questions,
         so please attach it. It never contains what you typed, and it leaves out where you
         tapped unless Settings → "Log tap positions" is on (its header says which). It does
         name the apps you used in the bubble.
@@ -20,7 +20,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Hinter version
+      label: Elsewhere version
       description: Shown under the name on the Status screen.
       placeholder: "1.7.0"
     validations:

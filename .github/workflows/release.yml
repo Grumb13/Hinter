@@ -16,7 +16,7 @@ jobs:
   build:
     # Owner only: forks and other users never start a signed build. (Forks and pull requests
     # also never receive the secrets; this makes it explicit and stops the job before it builds.)
-    if: github.repository == 'Grumb13/Hinter' && github.actor == 'Grumb13'
+    if: github.repository == 'Grumb13/Elsewhere' && github.actor == 'Grumb13'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -104,9 +104,9 @@ jobs:
             VERSION="snapshot-$(git rev-parse --short HEAD)"
           fi
           mkdir -p release-assets
-          cp app/build/outputs/apk/release/app-release.apk "release-assets/Hinter-${VERSION}.apk"
-          cp app/build/outputs/mapping/release/mapping.txt "release-assets/Hinter-${VERSION}-mapping.txt"
-          (cd release-assets && sha256sum "Hinter-${VERSION}.apk" > "Hinter-${VERSION}.apk.sha256")
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/Elsewhere-${VERSION}.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "release-assets/Elsewhere-${VERSION}-mapping.txt"
+          (cd release-assets && sha256sum "Elsewhere-${VERSION}.apk" > "Hinter-${VERSION}.apk.sha256")
 
       - name: Upload release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
