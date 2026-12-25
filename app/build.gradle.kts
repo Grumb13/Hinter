@@ -35,8 +35,8 @@ android {
         applicationId = "dev.grumb13.elsewhere"
         minSdk = 29
         targetSdk = 37
-        versionCode = 102
-        versionName = "1.9.0"
+        versionCode = 103
+        versionName = "2.0.0"
 
         resValue("string", "app_name", "Elsewhere")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

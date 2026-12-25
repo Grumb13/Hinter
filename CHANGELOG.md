@@ -2,6 +2,10 @@
 
 All notable changes to **Elsewhere** (formerly Hinter) are documented in this file.
 
+## [2.0.0] (103) — 2026-12-25
+
+- **Rebranded to Elsewhere (`dev.grumb13.elsewhere`):** Updated app identity, `applicationId`, UI strings, log/screenshot export filenames, and documentation. Because `applicationId` changed from `dev.grumb13.hinter` to `dev.grumb13.elsewhere`, existing Hinter users should install Elsewhere fresh and grant Shizuku/overlay permissions once.
+
 ## [1.9.0] (102) — 2026-12-22
 
 ### Android 17 / Target SDK 37
