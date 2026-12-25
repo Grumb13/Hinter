@@ -71,7 +71,11 @@ If something doesn't work on your phone, you're welcome to [send me a log with a
 
 ## A note from me
 
-I work on Hinter in my spare time. I've used AI to help write and debug parts of the app. It's a hobby project, so I can't promise regular updates.
+I'm not a programmer or a software developer. I'm just a guy in my mid-thirties who started playing around with local AI and app development a few months ago.
+
+Somewhere along the way, I started making apps for things I wanted to do in my own day-to-day life. Hinter is one of them. I wanted to be able to put a game away for a bit, use my phone for something else and come back to find the game still running.
+
+I'm still learning as I go. I work on Hinter in my spare time, so I can't promise regular updates.
 
 I'd love as much feedback as I can get. What do you use Hinter for? Which apps work well? What made you reach for the wrong button? [Open an issue](https://github.com/Grumb13/Hinter/issues/new/choose) and tell me. If you've already worked out a fix, [pull requests](https://github.com/Grumb13/Hinter/compare) are welcome too.
 
