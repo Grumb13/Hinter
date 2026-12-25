@@ -11,71 +11,73 @@
 
 # Hinter
 
-**Live floating apps & games running behind your screen on Android.**
+Hinter lets you tuck an Android app or game into a floating panel and keep using your phone. If a battle is playing out on its own, hide the game, reply to a message, then swipe in from the edge to see how it's going. You can also keep a game running with the screen off.
 
-Hinter lets you tuck full Android apps and games into a sleek edge sidebar powered by private virtual displays. Keep apps alive in the background — even with the phone screen off — swipe them open with fluid **Liquid Drop** and **Iris Reveal** animations, or hand them straight back to full screen without restarting.
+**[Download the APK](https://github.com/Grumb13/Hinter/releases/latest)** · [Getting started](#getting-started) · [What's new](CHANGELOG.md) · [Send feedback](#a-note-from-me)
 
----
+You'll need **Android 10 or later** and **[Shizuku](https://shizuku.rikka.app/)**. You don't need root.
 
-## Features
+> **Which phones have I tested?** So far, I've only tested Hinter on phones running **Android 17**. I use a **Google Pixel 11 Pro XL** for most of my testing. I've also done some limited testing on a **Samsung Galaxy S25 Ultra with One UI 9**. Android 10 is the minimum version, but I haven't tested earlier Android versions on a physical phone.
 
-- **Edge Sidebar & Floating Panels** — Swipe inward from your chosen screen edge to open running apps or launch new ones without leaving what you are doing. Hold and drag to reposition the handle.
-- **Liquid Drop & Iris Reveal Animations** — Fluid droplet morphing directly from/into the sidebar icon, with circular iris transitions when switching between open apps.
-- **Anti-Sleep Mode** — Keep individual apps or games alive on their own virtual display even when your phone screen turns off, without keeping your main screen awake. On phones that keep the bubble's displays on the phone screen's own power (Samsung One UI on Android 17), the app's anti-sleep display is created through Android's VirtualDevice API instead, which gives it power of its own; this sets up a one-time "app streaming" companion association for the Shizuku shell. Only if that is refused is the moon greyed out.
-- **Performance Settings (Android 13+)** — Frame-rate limits through Android Game Mode, for apps that declare themselves as games. Each one is a switch with a value: hidden games (on at 30 by default; 60 / 45 / 30 / 15), games kept running with the screen off (on at 30 by default; 60 / 45 / 30 / 15), and the game you watch when the phone is hot (off by default; 60 / 45 / 30). Every app can override them from its own menu in the bubble. Full screen never has a limit, and full speed returns the instant a limit no longer applies. A separate **Resolution in the bubble** switch (off by default = 100 %; 80 / 75 %) lets games draw fewer pixels in the panel; it needs no Game Mode, full screen always runs at 100 %, apps that would restart when moved to full screen keep 100 %, and each app can pick its own value in its menu (used the next time it is added).
-- **Clean Non-Game Windows** — Optionally hides Android's secondary-display taskbar and extra status bar in regular apps while preserving full 60+ fps pacing for games.
-- **Instant Full-Screen Handoff** — Move a running app seamlessly between Hinter and your main screen (foreground or background) without losing state.
-- **Deep Visual Customization** — Graphite, AMOLED Black, Light, and Material You themes; independent frame, sidebar, accent, bottom bar, and status colors; corner radius, handle geometry, transparency, and live preview.
-- **Built-in Diagnostics & Quick Settings Tile** — Live FPS rings, an "In the bubble now" list on the Status screen (each app's current frame rate and any frame-rate limit, refreshed with the rings' existing 10 s check while the screen is open), stall detection with self-healing display recovery, a hitch watch that logs why the panel paused (on by default, only while the panel is open), searchable/exportable logs, and a Quick Settings toggle.
-- **Zero Telemetry, Zero Network Permission** — 100% local on-device. Hinter does not request `INTERNET` permission.
-- **Private Logs by Default** — Hinter never logs what you type, and by default not where you tap. Tap positions are logged only while the troubleshooting switch "Log tap positions" is on (it turns itself off when the bubble stops), and an export leaves them out unless that switch is still on; the export's header says which. An exported log does name the apps you used in the bubble.
+## From full screen to the sidebar
 
----
+Swipe in from the edge and tap **+**. If the app you want is already open, tap **Add** under **On screen now**. Otherwise, search for it or long-press an app to save it to Favorites.
 
-## Requirements
+| Add the app on screen | Keep a game awake | Switch to another app |
+|:---:|:---:|:---:|
+| [![App picker showing On screen now and Add for ImmGame](docs/screenshots/app-picker.webp)](docs/screenshots/app-picker.webp) | [![ImmGame in the floating panel with Awake selected](docs/screenshots/awake.webp)](docs/screenshots/awake.webp) | [![Clock open with the game still in the sidebar](docs/screenshots/switch-apps.webp)](docs/screenshots/switch-apps.webp) |
 
-- **Android 10 (API 29) or higher** *(tested up to Android 17 / SDK 37)*
-- **[Shizuku](https://shizuku.rikka.app/)** running (via Wireless Debugging or root)
-- **"Draw over other apps"** overlay permission
+- **Hide** puts the panel away and leaves the app running. **Close** stops the app. Tap **Full** to move it back to full screen.
+- **Awake** is the moon button. Turn it on for the apps you want to keep running when you lock your phone. It uses extra battery, so you can leave it off for everything else.
+- **App** opens settings just for that app. You can mute it while hidden, change the panel size or choose how it handles rotation. For landscape video, try **Fit to panel** or **Rotate within panel**.
+- **Capture** takes a screenshot of the app in the panel.
 
-> **Why Shizuku?** Creating trusted touch-enabled virtual displays, moving live tasks across displays, injecting touch input, and holding per-display wake locks require Android `shell` (ADB) or `root` privileges.
+## When several apps are running
 
-### What's new in 1.8.0
+**Status** shows what's in the bubble, how often Hinter receives frames from each app and which limits are active. In the example below, the hidden game has a 30 fps limit while Clock only needs to update once a second. These numbers aren't a measurement of what your phone's screen actually displays.
 
-- The panel can follow an app's orientation requests. Choose **Fit to panel** or **Rotate within panel** for landscape video. Manual orientation choices still take priority. Protected video may remain black on a virtual display.
-- Improved app switching, full-screen transitions and recovery after a Shizuku disconnect. Hinter also rechecks frame-rate limits for hidden games and handles temporary Anti-Sleep failures more reliably.
-- On Android 13 and later, Hinter asks for notification permission through Android. Copying a log line now follows the same tap-position privacy setting as exporting logs.
+| Running apps | Settings for one game | Defaults for all games |
+|:---:|:---:|:---:|
+| [![Status lists ImmGame at its 30 fps limit and Clock at 1 fps](docs/screenshots/status.webp)](docs/screenshots/status.webp) | [![ImmGame menu with panel size, orientation, frame rate and sound controls](docs/screenshots/app-controls.webp)](docs/screenshots/app-controls.webp) | [![Performance settings for hidden games, screen off, heat and resolution](docs/screenshots/performance.webp)](docs/screenshots/performance.webp) |
 
-### What's new in 1.7.1
+*Screenshots from Hinter 1.9.0 Debug on the Android 17 emulator. ImmGame is a test app. Tap any image to see it full size.*
 
-If a tap fails or a panel stutters, export the log soon afterwards and include the approximate time in your report. Touch failures now show the action and separate queue and dispatch times without adding tap coordinates. Frame reports distinguish callback timing from frame timestamps, and FPS checks separate the requested limit from what the reader received. Each service start marks the app version.
+If you play more than one game, you can give the one you're looking at priority. For example, set hidden games to **30 fps**, then drop them to **15 fps** while another game is open in the panel. You can also set separate limits for when the screen is off or the phone gets hot.
 
-### What's new in 1.7.0
+Frame-rate limits use Android's Game Mode on Android 13 and later. They only apply to apps Android recognizes as games, and some phones override them. On supported phones, you can also request **60 Hz** or **Steady performance** for the panel.
 
-Open the app menu to see which settings follow **Global** defaults and which are **Custom**. Expand a row to change it. Games can use a separate limit while another game is in the panel (15 fps by default). Panel power options include 60 Hz and steady performance on supported devices. Hidden apps can be muted independently. Hinter removes its limits when you move a game to full screen.
+**Resolution in the bubble** lets a game draw fewer pixels at 80% or 75%. The change takes effect the next time you add the game. Hinter keeps apps at 100% if switching resolution would restart them. In full screen, Hinter removes its frame-rate limits and uses full resolution.
 
-For troubleshooting, the device report and exported log include display and compatibility information. Reader rates describe frames received by the virtual display, not the game's internal rendering rate.
+## Getting started
 
-### Tested on
+1. Install [Shizuku](https://shizuku.rikka.app/) and [start it](https://shizuku.rikka.app/guide/setup/). On Android 11 and later, you can use wireless debugging. On Android 10 without root, you'll need a computer.
+2. Install the Hinter APK from [GitHub Releases](https://github.com/Grumb13/Hinter/releases). Each release includes a `.sha256` checksum.
+3. Open Hinter and approve the Shizuku request. Hinter uses Shizuku to enable **Draw over other apps**. Check **Status** for three ticks: Shizuku, Permission and Overlay.
+4. Swipe in from the edge. If the handle is in the way, hold and drag it when unlocked, or move it to the other side in **Appearance**. You can also change the colors, theme and transparency there.
 
-| Phone | Android | Notes |
-|---|---|---|
-| Google Pixel 11 Pro XL | 17 | Main test phone, including 1.7.0 beta 8. |
-| Samsung Galaxy S25 Ultra (One UI) | 17 | Earlier versions tested. Samsung's game service can override frame-rate limits. One UI 9 testing for 1.8.0 is pending. |
-| Android Emulator (Pixel profile) | 17 | Used for every release: gesture and 3-button navigation, several screen sizes. |
+The round power button on **Status** and the Quick Settings tile turn the bubble on or off. If you use [Obtainium](https://github.com/ImranR98/Obtainium) or ShizuStore, you can track releases there too.
 
-Other phones may work but are untested. Phone makers stop background apps in their own ways; the Status screen shows tips for Samsung, Xiaomi and OPPO/OnePlus/realme phones. If Hinter misbehaves on your phone, open a **[Device report](https://github.com/Grumb13/Hinter/issues/new?template=device_report.yml)** and attach the exported log (Logs → Export): its first lines and the `[Device]` line say what your phone offers Hinter.
+### Why does Hinter need Shizuku?
 
----
+Each app in the bubble runs on its own virtual display. Android normally reserves moving running apps between displays, forwarding touches and keeping a display awake for system tools. Shizuku gives Hinter the shell access it needs for those operations.
 
-## Installation
+### If something doesn't work
 
-1. Install and start **[Shizuku](https://shizuku.rikka.app/)**.
-2. Download the latest `Hinter-v*.apk` from **[GitHub Releases](https://github.com/Grumb13/Hinter/releases)**. Each release also lists a `.sha256` checksum.
-3. Open **Hinter** and allow it in Shizuku. The bubble then switches on by itself (Hinter grants its own overlay permission through Shizuku); the round power button on the Status screen turns it off and on.
-4. Swipe inward from the edge handle to add your first app.
+- **Can't find On screen now?** Open the app you want in full screen first. In the picker, tap the sliders beside the search box and check that **On screen now** is enabled.
+- **Black screen in media apps (known limitation).** I've seen some media apps show a black screen when playing video in Hinter's floating panel. Some streaming services block protected video on virtual displays. If this happens, tap **Full** to try watching in full screen instead.
+- **An app stops when you lock the phone?** Check the moon for that app and **Tips for your phone** on the Status screen. On some phones Hinter needs a one-time *app streaming* association for the Shizuku shell to power the virtual display separately. If Android refuses it, Awake may be unavailable.
 
-*Tip: You can track automatic updates from GitHub Releases using **[Obtainium](https://github.com/ImranR98/Obtainium)** or **ShizuStore**.*
+If something doesn't work on your phone, you're welcome to [send me a log with a device report](https://github.com/Grumb13/Hinter/issues/new?template=device_report.yml). Reports from other phones and Android versions are especially helpful.
+
+## A note from me
+
+I work on Hinter in my spare time. I've used AI to help write and debug parts of the app. It's a hobby project, so I can't promise regular updates.
+
+I'd love as much feedback as I can get. What do you use Hinter for? Which apps work well? What made you reach for the wrong button? [Open an issue](https://github.com/Grumb13/Hinter/issues/new/choose) and tell me. If you've already worked out a fix, [pull requests](https://github.com/Grumb13/Hinter/compare) are welcome too.
+
+Even if a bug only happened once, tell me which app you were using, what you did just before it happened and roughly when. If you're comfortable sharing a log, use **Logs → Export** soon afterwards and attach it to the report.
+
+**Read the log before posting it publicly.** Hinter doesn't request internet access or send telemetry. Exported logs name the apps you used in the bubble. Tap positions are off by default. If you enabled **Log tap positions**, turn it off before exporting so the file leaves them out. Check the first few lines to confirm.
 
 ---
 
