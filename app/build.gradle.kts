@@ -32,13 +32,13 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.grumb13.hinter"
+        applicationId = "dev.grumb13.elsewhere"
         minSdk = 29
         targetSdk = 37
         versionCode = 102
         versionName = "1.9.0"
 
-        resValue("string", "app_name", "Hinter")
+        resValue("string", "app_name", "Elsewhere")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -65,7 +65,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            resValue("string", "app_name", "Hinter Debug")
+            resValue("string", "app_name", "Elsewhere Debug")
         }
         release {
             isMinifyEnabled = true

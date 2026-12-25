@@ -50,7 +50,7 @@ object ScreenshotSaver {
     }
 
     /**
-     * "Hinter_<app>_<yyyyMMdd_HHmmss>.png" in [zone] (the phone's own by default); the
+     * "Elsewhere_<app>_<yyyyMMdd_HHmmss>.png" in [zone] (the phone's own by default); the
      * app name keeps only letters, digits, '-' and '_'. Screenshots saved before 1.6.2
      * are named "Bubble_…".
      */
@@ -58,6 +58,6 @@ object ScreenshotSaver {
         val app = label.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
             .joinToString("").replace(Regex("_+"), "_").trim('_').take(40).ifEmpty { "app" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).apply { timeZone = zone }.format(time)
-        return "Hinter_${app}_$stamp.png"
+        return "Elsewhere_${app}_$stamp.png"
     }
 }

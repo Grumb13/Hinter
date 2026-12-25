@@ -85,6 +85,6 @@ class LogExportTest {
     @Test
     fun fileNameCarriesTheTime() {
         val time = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 10, 19, 41, 34) }.time
-        assertEquals("Hinter_log_20261210_194134.txt", LogExport.fileName(time))
+        assertEquals("Elsewhere_log_20261210_194134.txt", LogExport.fileName(time))
     }
 }

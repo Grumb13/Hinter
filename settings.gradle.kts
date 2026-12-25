@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Hinter"
+rootProject.name = "Elsewhere"
 include(":app")

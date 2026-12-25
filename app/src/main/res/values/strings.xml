@@ -36,15 +36,15 @@
     <string name="tips_hide">%1$s. Tap to hide them.</string>
     <string name="tips_bullet">• %1$s</string>
     <string name="tips_body">%1$s\n\n%2$s</string>
-    <string name="tips_samsung_sleep">Settings → Battery → Background usage limits (older phones: Battery and device care → Battery): add Hinter and Shizuku to Never sleeping apps, keep them out of Sleeping apps and Deep sleeping apps, and set both to Unrestricted.</string>
-    <string name="tips_samsung_games">Samsung\'s game service can switch a game\'s mode by itself, which drops a frame-rate limit. Hinter notices it within about 20 seconds and sets the limit again.</string>
-    <string name="tips_samsung_edge">If the Edge panel handle sits on the same edge as Hinter\'s sidebar handle, put one of them on the other side or at another height (Appearance → Sidebar), so each swipe reaches the one you mean.</string>
-    <string name="tips_xiaomi_autostart">Allow Autostart for Hinter and Shizuku, and set their Battery saver to No restrictions.</string>
-    <string name="tips_xiaomi_popups">In Hinter\'s Other permissions, allow Display pop-up windows while running in the background.</string>
-    <string name="tips_oppo_background">In each app\'s Battery usage, allow background activity and auto launch for Hinter and Shizuku.</string>
-    <string name="tips_oppo_lock">Lock Hinter in the recent apps view, so clearing recent apps does not stop it.</string>
-    <string name="tips_all_battery">Let Hinter and Shizuku run in the background without battery restrictions (Settings → Apps → the app → Battery).</string>
-    <string name="tips_all_shizuku">Without root, Shizuku stops when the phone restarts. Open Shizuku and start it again; Hinter connects by itself.</string>
+    <string name="tips_samsung_sleep">Settings → Battery → Background usage limits (older phones: Battery and device care → Battery): add Elsewhere and Shizuku to Never sleeping apps, keep them out of Sleeping apps and Deep sleeping apps, and set both to Unrestricted.</string>
+    <string name="tips_samsung_games">Samsung\'s game service can switch a game\'s mode by itself, which drops a frame-rate limit. Elsewhere notices it within about 20 seconds and sets the limit again.</string>
+    <string name="tips_samsung_edge">If the Edge panel handle sits on the same edge as Elsewhere\'s sidebar handle, put one of them on the other side or at another height (Appearance → Sidebar), so each swipe reaches the one you mean.</string>
+    <string name="tips_xiaomi_autostart">Allow Autostart for Elsewhere and Shizuku, and set their Battery saver to No restrictions.</string>
+    <string name="tips_xiaomi_popups">In Elsewhere\'s Other permissions, allow Display pop-up windows while running in the background.</string>
+    <string name="tips_oppo_background">In each app\'s Battery usage, allow background activity and auto launch for Elsewhere and Shizuku.</string>
+    <string name="tips_oppo_lock">Lock Elsewhere in the recent apps view, so clearing recent apps does not stop it.</string>
+    <string name="tips_all_battery">Let Elsewhere and Shizuku run in the background without battery restrictions (Settings → Apps → the app → Battery).</string>
+    <string name="tips_all_shizuku">Without root, Shizuku stops when the phone restarts. Open Shizuku and start it again; Elsewhere connects by itself.</string>
     <string name="tips_names_differ">Setting names differ between phones and Android versions.</string>
     <string name="main_bubble_off">The bubble is off.</string>
     <string name="main_bubble_starting">Starting…</string>
@@ -76,12 +76,12 @@
     <string name="main_perf_hot">When the phone is hot</string>
     <string name="main_perf_hot_desc">The game you are looking at in the panel, from the first heat level. Full speed again when the phone has cooled down.</string>
     <string name="main_perf_sixty">60 Hz in the panel</string>
-    <string name="main_perf_sixty_desc">While a game is shown in the panel, Hinter asks Android to keep the screen at 60 Hz instead of jumping to 120 Hz on every touch. It saves screen power; a tap can show up to 8 ms later. Full screen is not affected.</string>
+    <string name="main_perf_sixty_desc">While a game is shown in the panel, Elsewhere asks Android to keep the screen at 60 Hz instead of jumping to 120 Hz on every touch. It saves screen power; a tap can show up to 8 ms later. Full screen is not affected.</string>
     <string name="main_perf_steady">Steady performance in the panel</string>
-    <string name="main_perf_steady_desc">While a game is shown in the panel, Hinter asks for steady speed instead of top speed, so the phone heats up more slowly. Top fps can be a little lower.</string>
+    <string name="main_perf_steady_desc">While a game is shown in the panel, Elsewhere asks for steady speed instead of top speed, so the phone heats up more slowly. Top fps can be a little lower.</string>
     <string name="main_perf_steady_yes">✓ Supported on this phone</string>
     <string name="main_perf_steady_no">Not supported on this phone</string>
-    <string name="main_perf_foot">Frames per second; off = no limit from Hinter. Full screen never has a limit. Uses Android\'s Game Mode, so apps that are not games keep full speed. Each app can have its own choice in its menu in the bubble.</string>
+    <string name="main_perf_foot">Frames per second; off = no limit from Elsewhere. Full screen never has a limit. Uses Android\'s Game Mode, so apps that are not games keep full speed. Each app can have its own choice in its menu in the bubble.</string>
     <string name="main_fps_limit_unsupported">Requires Android 13 or higher (Android Game Mode).</string>
     <string name="main_display_title">Display</string>
     <string name="main_panel_title">Panel</string>
@@ -205,7 +205,7 @@
     <string name="service_launch_failed">Could not start %1$s: %2$s</string>
     <string name="service_turned_off">Bubble turned off. Open %1$s to turn it back on.</string>
     <string name="service_shizuku_unavailable">Shizuku is not available: %1$s</string>
-    <string name="service_root_no_answer">Shizuku did not start Hinter\'s helper. Open Shizuku, check that it is running, then turn the bubble off and on.</string>
+    <string name="service_root_no_answer">Shizuku did not start Elsewhere\'s helper. Open Shizuku, check that it is running, then turn the bubble off and on.</string>
     <plurals name="service_released_orphans">
         <item quantity="one">Released %d leftover screen from a previous run.</item>
         <item quantity="other">Released %d leftover screens from a previous run.</item>
@@ -235,7 +235,7 @@
     <string name="picker_empty_result">No apps match.</string>
 
     <!-- Quick Settings tile -->
-    <string name="tile_label">Hinter</string>
+    <string name="tile_label">Elsewhere</string>
     <string name="tile_off">Off</string>
     <string name="tile_on">On</string>
     <string name="tile_starting">Starting…</string>
@@ -246,7 +246,7 @@
     </plurals>
 
     <!-- Sidebar -->
-    <string name="sidebar_handle">Hinter sidebar. Swipe inward from this edge to open; hold and drag up or down to move it when unlocked.</string>
+    <string name="sidebar_handle">Elsewhere sidebar. Swipe inward from this edge to open; hold and drag up or down to move it when unlocked.</string>
     <string name="sidebar_settings">Settings</string>
     <string name="sidebar_ring_shown">shown</string>
     <string name="sidebar_ring_fps">%1$d fps</string>
@@ -398,7 +398,7 @@
     <string name="look_current_value">%1$s: %2$s</string>
 
     <!-- Notification -->
-    <string name="noti_title">Hinter is on</string>
+    <string name="noti_title">Elsewhere is on</string>
     <string name="noti_empty">Swipe inward from the edge handle to add an app.</string>
     <plurals name="noti_running">
         <item quantity="one">%d app running</item>

@@ -65,9 +65,9 @@ object LogExport {
         null -> key.uppercase(Locale.ROOT).ifEmpty { "?" }
     }
 
-    /** "Hinter_log_<yyyyMMdd_HHmmss>.txt" */
+    /** "Elsewhere_log_<yyyyMMdd_HHmmss>.txt" */
     fun fileName(time: Date): String =
-        "Hinter_log_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(time)}.txt"
+        "Elsewhere_log_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(time)}.txt"
 
     /** Writes [text] to Download/<fileName(time)> and returns its content uri. */
     fun save(ctx: Context, text: String, time: Date): Uri {

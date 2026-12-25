@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **Hinter** are documented in this file.
+All notable changes to **Elsewhere** (formerly Hinter) are documented in this file.
 
 ## [1.9.0] (102) — 2026-12-22
 

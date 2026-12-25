@@ -568,7 +568,7 @@ class ExtendService : Service(), BubbleController.Host {
         }
 
         /** One startup line carrying the app version, so mixed-version log exports can be told apart. */
-        internal fun serviceStartLine(version: String): String = "Hinter $version service started"
+        internal fun serviceStartLine(version: String): String = "Elsewhere $version service started"
 
         @Volatile
         var svc: IRootService? = null
@@ -583,7 +583,7 @@ class ExtendService : Service(), BubbleController.Host {
 
         private const val CHANNEL = "Service_Silent"
         private const val NOTIFICATION_ID = 1
-        private const val ACTION_TURN_OFF = "dev.grumb13.hinter.action.TURN_OFF"
+        private const val ACTION_TURN_OFF = "dev.grumb13.elsewhere.action.TURN_OFF"
 
         private fun ensureNotificationChannel(ctx: Context) {
             if (channelCreated) return

@@ -64,7 +64,7 @@ class LogsActivity : AppCompatActivity() {
     private fun exportHeader(now: Date, days: Int, lines: Int, taps: Boolean): String {
         val info = packageManager.getPackageInfo(packageName, 0)
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(now)
-        return "Hinter ${info.versionName} (${info.longVersionCode}), " +
+        return "Elsewhere ${info.versionName} (${info.longVersionCode}), " +
             "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
             // 1.7.0: the exact build and how Shizuku runs, for reports from phones not tested here.
             "Build ${Build.DISPLAY}, security patch ${Build.VERSION.SECURITY_PATCH}, ${DeviceCheck.shizukuUser()}\n" +
@@ -92,7 +92,7 @@ class LogsActivity : AppCompatActivity() {
             val cm = getSystemService(ClipboardManager::class.java)
             val text = "${entry.time} ${entry.level.name} ${entry.message.trimEnd()}"
             val shared = LogExport.forSharing(text, Prefs(applicationContext).logTapPositions)
-            cm?.setPrimaryClip(ClipData.newPlainText("Hinter Log", shared))
+            cm?.setPrimaryClip(ClipData.newPlainText("Elsewhere Log", shared))
             Toast.makeText(applicationContext, R.string.logs_copied, Toast.LENGTH_SHORT).show()
         }
         findViewById<RecyclerView>(R.id.logsView).adapter = logAdapter
